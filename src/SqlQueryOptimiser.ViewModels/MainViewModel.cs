@@ -55,7 +55,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
     }
 
-    private ServerConnection Connection => new(Server.Trim(), TrustServerCertificate);
+    public ServerConnection Connection => new(Server.Trim(), TrustServerCertificate);
+
+    public bool CanBenchmark => IsIdle && Databases.Count > 0;
 
     private void ResetConnection()
     {
@@ -200,6 +202,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     private void Refresh()
     {
+        Changed(nameof(CanBenchmark));
         Changed(nameof(IsIdle));
         Changed(nameof(IsBusy));
         ConnectCommand.Refresh();

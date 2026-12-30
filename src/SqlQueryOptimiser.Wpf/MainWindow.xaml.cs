@@ -20,6 +20,15 @@ public partial class MainWindow : Window
         Closed += (_, _) => viewModel.Cancel();
     }
 
+    private void OpenBenchmark(object sender, RoutedEventArgs e)
+    {
+        var connection = viewModel.Connection;
+        var model = new BenchmarkViewModel(connection.Name, SqlDatabaseBrowser.CreateBenchmark(connection));
+        var calibration = new CalibrationViewModel(SqlDatabaseBrowser.CalibrationTargets(connection),
+            new PhysicalBenchmark(), new JsonCalibrationStore());
+        new BenchmarkWindow(model, calibration) { Owner = this }.ShowDialog();
+    }
+
     private async void OpenFile(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog { Filter = "SQL scripts (*.sql)|*.sql" };

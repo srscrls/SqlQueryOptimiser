@@ -88,3 +88,27 @@ These are syntactic estimates. Implicit type conversions, collation, computed co
 Approx. rows and Used size sum SQL Server partition statistics by index before joining key and included columns. Filtered indexes have their own counts. Both columns sort numerically. Counts are metadata estimates, unsuitable for enforcing hard table limits.
 
 Used size measures used pages at 8 KiB per page, including index structure, large objects and row overflow. Clustered indexes include table data. It excludes unused reserved space. If permission to read sys.dm_db_partition_stats is denied, the catalog retries with sys.partitions for counts. A dash marks an unavailable value, distinct from zero.
+
+## Index structure
+
+The Included column labels implicit clustered row locator columns once, omitting any already listed as a key or explicit INCLUDE. The clustered key can differ from the primary key. A heap uses a row identifier instead. The Unique flag reflects the declared index. An equality join on a complete enabled unique key can match at most one row on that side within any applicable filter. A one-to-one relationship requires uniqueness on both sides, and uniqueness alone does not predict the number of matching rows.
+
+Leaf pages sums in_row_data_page_count across partitions for rowstore indexes. These are the in-row pages a complete scan would visit. LOB and overflow reads, partition elimination, caching and read-ahead affect actual I/O. Depth is the maximum partition depth from sys.dm_db_index_physical_stats in LIMITED mode. It counts root through leaf. Intermediate levels exclude both endpoints and are zero when the root is the leaf. A single lookup can visit one page per level, with further reads possible for lookups or ranges. These figures are logical structure measurements. Physical statistics can add work and require additional permissions. Missing values display as a dash.
+
+## Scan vs random seeks
+
+Connect to a SQL Server test instance and open **I/O benchmark**. Select 100, 1,000, 10,000, 100,000 or 1,000,000 target pages. Include smaller sizes runs each size separately. The last two sizes require confirmation. The largest target uses about 7.63 GiB of leaf pages alone. Allow extra space for the tree, shuffled keys, log and sorts. Temporary objects are session-local and dropped when the dedicated connection closes. Grown tempdb files may remain larger. Avoid running on production systems.
+
+Each size uses an integer clustered primary key and a fixed 7,000-byte payload to target one row per leaf page. An independent temporary table holds a shuffled key sequence. A serial forced scan and serial forced nested-loop seeks both aggregate payload checksums. Setup and shuffling are outside server-side timing. Each workload is warmed up, then four timed pairs alternate order. Small tests repeat each query to process at least 10,000 target pages per sample. Results are median milliseconds per full pass. The scaling factor divides median random-seek time by median scan time. A value above one favours the scan.
+
+This measures query workloads in tempdb, including checksum CPU, index traversal, driver table reads and join overhead. The cache is never flushed. The result is specific to this server, workload and current load. It is not a physical disk latency ratio or a universal cost multiplier. Requires SQL Server 2016 or newer for DATEDIFF_BIG.
+
+## Physical storage calibration
+
+Connect to a SQL Server instance on this Windows PC and open **I/O benchmark → Physical storage calibration**. The app checks the SQL Server host before enabling local storage tests. For a remote SQL Server, run the application on that host. The local application data volume is initially selected. Choose a writable folder on the relevant data or log volume to load its most recent profile or run a new calibration.
+
+The x64 Windows reader creates a new temporary file (781.25 MiB), bypasses the Windows file cache and issues overlapped 8 KiB and 64 KiB reads. Four rounds at each queue depth (1, 2, 4, 8, 16, 32) alternate sequential and shuffled passes. Each pass covers the same bytes and checks page markers. Budget about 74 GiB of reads per run including warm-ups. Run while the host is idle. Cancelling stops new submissions, drains outstanding reads and closes the delete-on-close file. SSD caches and storage drivers can still influence the timings.
+
+Each row shows median elapsed milliseconds and three ratios of median pass times. The first two compare random with sequential access for the same block size. The last divides 8 KiB random time by 64 KiB sequential time. A factor above 1 means the random pass took longer. These are measurements for future costing and do not affect the current seek classifications.
+
+A complete run replaces the latest JSON profile in %LOCALAPPDATA%\SqlQueryOptimiser\Calibrations for the SQL Server connection name, host and Windows volume GUID. Keys ignore case and surrounding spaces. Distinct aliases remain separate. Different folders on the same volume share the same profile. The JSON contains timings, factors and a timestamp. No credentials, query text or test files are stored with it. Failed or cancelled runs retain the previous profile.

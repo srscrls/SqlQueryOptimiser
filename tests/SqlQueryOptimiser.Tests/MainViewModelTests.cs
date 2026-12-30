@@ -169,6 +169,31 @@ public class MainViewModelTests
         Assert.EndsWith(suffix, row.Size);
     }
 
+    [Fact]
+    public async Task NonclusteredIndexesShowOnlyAdditionalClusteredKeys()
+    {
+        var report = Sample();
+        var query = report.Analysis!.Query;
+        var table = query.ResolvedObjects[new(1)];
+        var clustered = new IndexMetadata("PK", "CLUSTERED", true,
+            [new("Id"), new("City")], [], null, false, 100, 81920, 7, 3);
+        var modified = table with { Indexes = [clustered, table.Indexes[0], table.Indexes[1]] };
+        var objects = query.ResolvedObjects.ToDictionary(k => k.Key, v => modified);
+        services.Report = report with { Analysis = report.Analysis with { Query = query with { ResolvedObjects = objects } } };
+        var vm = await Ready();
+        Assert.True(vm.CanBenchmark);
+        await vm.AnalyseCommand.ExecuteAsync();
+        Assert.True(vm.Indexes[0].IsUnique);
+        Assert.Equal(7, vm.Indexes[0].LeafPages);
+        Assert.Equal(1, vm.Indexes[0].IntermediateLevels);
+        Assert.Equal(3, vm.Indexes[0].Depth);
+        Assert.Equal("", vm.Indexes[0].Included);
+        Assert.False(vm.Indexes[1].IsUnique);
+        Assert.Equal("City (implicit)", vm.Indexes[1].Included);
+        vm.Server = "different";
+        Assert.False(vm.CanBenchmark);
+    }
+
     private static DependencyReport Sample()
     {
         var name = new ObjectName("People", "dbo");

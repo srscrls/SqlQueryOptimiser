@@ -16,6 +16,33 @@ public class LocalDbFactAttribute : FactAttribute
 public class SqlObjectCatalogIntegrationTests
 {
     [LocalDbFact]
+    public async Task WideClusteredKeyCreatesIntermediateLevels()
+    {
+        var server = new SqlQueryOptimiser.Core.ServerConnection(@"(localdb)\MSSQLLocalDB");
+        var factory = SqlDatabaseBrowser.Factory(server, "tempdb");
+        var name = "WideIndex" + Guid.NewGuid().ToString("N");
+        using var scope = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
+        await using (var connection = await factory.OpenAsync())
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"""
+                CREATE TABLE dbo.[{name}] (Id char(500) PRIMARY KEY CLUSTERED, Payload char(7000) NOT NULL);
+                WITH digits(n) AS (SELECT n FROM (VALUES (0),(1),(2),(3),(4),(5),(6),(7),(8),(9)) t(n))
+                INSERT dbo.[{name}] SELECT CONVERT(char(500), a.n*10+b.n), 'x'
+                FROM digits a CROSS JOIN digits b;
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+        var metadata = await new SqlObjectCatalog(factory).FindAsync(new(name, "dbo"));
+        Assert.NotNull(metadata);
+        var index = Assert.Single(metadata.Indexes);
+        Assert.Equal(100, index.LeafPages);
+        Assert.True(index.Depth >= 3);
+        Assert.Equal(index.Depth - 2, index.IntermediateLevels);
+        Assert.True(index.IsUnique);
+    }
+
+    [LocalDbFact]
     public async Task ReadsCatalogFromTransactionalFixtures()
     {
         var server = new SqlQueryOptimiser.Core.ServerConnection(@"(localdb)\MSSQLLocalDB");
@@ -55,6 +82,9 @@ public class SqlObjectCatalogIntegrationTests
         Assert.Equal(2, result.Indexes.Single(i => i.Name == "IX_Cover").ApproximateRows);
         Assert.All(result.Indexes, i =>
         {
+            Assert.Equal(1, i.LeafPages);
+            Assert.Equal(1, i.Depth);
+            Assert.Equal(0, i.IntermediateLevels);
             Assert.True(i.UsedBytes > 0);
             Assert.Equal(0L, i.UsedBytes % 8192L);
         });

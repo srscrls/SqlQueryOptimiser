@@ -5,7 +5,8 @@ namespace SqlQueryOptimiser.ViewModels;
 
 public sealed record IndexRow(string Name, string Type, string Keys, string Included,
     string Covering, string Missing, string State, string Seek, string SeekReason,
-    long? ApproximateRows, long? UsedBytes)
+    long? ApproximateRows, long? UsedBytes, bool IsUnique = false, long? LeafPages = null,
+    int? IntermediateLevels = null, int? Depth = null)
 {
     public string Size => UsedBytes switch
     {
@@ -68,10 +69,18 @@ internal static class AnalysisRows
         var assessment = uncertain
             ? new SeekAssessment(SeekPotential.Unknown, "Column binding or expansion is incomplete.")
             : dependency.Seeks.GetValueOrDefault(index.Name);
+        var included = index.IncludedColumns.ToList();
+        if (index.TypeDescription == "NONCLUSTERED")
+        {
+            var clustered = table.Indexes.FirstOrDefault(i => i.TypeDescription == "CLUSTERED" && !i.IsDisabled);
+            var explicitColumns = index.OrderedKeys.Select(k => k.Column).Concat(included).ToHashSet();
+            foreach (var key in clustered?.OrderedKeys ?? [])
+                if (explicitColumns.Add(key.Column)) included.Add($"{key.Column} (implicit)");
+        }
         return new(index.Name, index.TypeDescription,
             string.Join(", ", index.OrderedKeys.Select(k => k.Column + (k.Descending ? " DESC" : ""))),
-            string.Join(", ", index.IncludedColumns), covering, string.Join(", ", missing), state,
+            string.Join(", ", included), covering, string.Join(", ", missing), state,
             assessment?.Potential.ToString() ?? "Unknown", assessment?.Reason ?? "No predicate analysis available.",
-            index.ApproximateRows, index.UsedBytes);
+            index.ApproximateRows, index.UsedBytes, index.IsUnique, index.LeafPages, index.IntermediateLevels, index.Depth);
     }
 }

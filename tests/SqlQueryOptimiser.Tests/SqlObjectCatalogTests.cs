@@ -28,8 +28,8 @@ public class SqlObjectCatalogTests
     public async Task MapsLargeTablesAndGroupsCompositeIndexes()
     {
         var indexes = Table(typeof(int), typeof(string), typeof(string), typeof(bool), typeof(string),
-            typeof(bool), typeof(string), typeof(bool), typeof(byte), typeof(bool), typeof(long), typeof(long));
-        indexes.Rows.Add(1, "PK", "CLUSTERED", true, null, false, "Id", false, 1, false, 5_000_000_000, 3_000_000_000);
+            typeof(bool), typeof(string), typeof(bool), typeof(byte), typeof(bool), typeof(long), typeof(long), typeof(long), typeof(int));
+        indexes.Rows.Add(1, "PK", "CLUSTERED", true, null, false, "Id", false, 1, false, 5_000_000_000, 3_000_000_000, 2_900_000_000, 4);
         indexes.Rows.Add(2, "IX", "NONCLUSTERED", false, "Id > 0", true, "Notes", true, 0, false);
         indexes.Rows.Add(2, "IX", "NONCLUSTERED", false, "Id > 0", true, "Price", false, 1, true);
         indexes.Rows.Add(2, "IX", "NONCLUSTERED", false, "Id > 0", true, "Id", false, 2, false);
@@ -44,6 +44,9 @@ public class SqlObjectCatalogTests
         Assert.True(result.Indexes[0].IsUnique);
         Assert.Equal(5_000_000_000, result.Indexes[0].ApproximateRows);
         Assert.Equal(3_000_000_000L * 8192, result.Indexes[0].UsedBytes);
+        Assert.Equal(2_900_000_000, result.Indexes[0].LeafPages);
+        Assert.Equal(2, result.Indexes[0].IntermediateLevels);
+        Assert.Null(result.Indexes[1].IntermediateLevels);
         Assert.Null(result.Indexes[1].ApproximateRows);
         Assert.Null(result.Indexes[1].UsedBytes);
         var index = result.Indexes[1];

@@ -6,7 +6,7 @@ namespace SqlQueryOptimiser.Infrastructure;
 
 public sealed class SqlDatabaseBrowser : IDatabaseBrowser
 {
-    internal static SqlConnectionFactory Factory(ServerConnection server, string database)
+    internal static SqlConnectionFactory Factory(ServerConnection server, string database, bool pooling = true)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(server.Name);
         ArgumentException.ThrowIfNullOrWhiteSpace(database);
@@ -15,6 +15,7 @@ public sealed class SqlDatabaseBrowser : IDatabaseBrowser
             DataSource = server.Name,
             TrustServerCertificate = server.TrustServerCertificate,
             InitialCatalog = database,
+            Pooling = pooling,
             IntegratedSecurity = true,
             ApplicationName = "SqlQueryOptimiser",
             ConnectTimeout = 10,
@@ -38,6 +39,12 @@ public sealed class SqlDatabaseBrowser : IDatabaseBrowser
         while (await reader.ReadAsync(token)) databases.Add(reader.GetString(0));
         return databases;
     }
+
+    public static ICalibrationTargets CalibrationTargets(ServerConnection server) =>
+        new LocalCalibrationTargets(server.Name, Factory(server, "master"));
+
+    public static IIoBenchmark CreateBenchmark(ServerConnection server) =>
+        new SqlIoBenchmark(Factory(server, "tempdb", pooling: false));
 
     public IObjectCatalog GetCatalog(ServerConnection server, string database) =>
         new SqlObjectCatalog(Factory(server, database));

@@ -21,7 +21,12 @@ public sealed record IndexMetadata(
     string? FilterPredicate,
     bool IsDisabled,
     long? ApproximateRows = null,
-    long? UsedBytes = null);
+    long? UsedBytes = null,
+    long? LeafPages = null,
+    int? Depth = null)
+{
+    public int? IntermediateLevels => Depth is > 0 ? Math.Max(Depth.Value - 2, 0) : null;
+}
 
 /// <summary>Missing definitions and unknown table sizes are represented by null.</summary>
 public sealed record ObjectMetadata(

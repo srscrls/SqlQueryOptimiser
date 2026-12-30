@@ -195,6 +195,8 @@
     <DockPanel Background="#F1F5F8">
         <Border DockPanel.Dock="Top" Background="#132E44" Padding="20,12">
             <DockPanel>
+                <Button DockPanel.Dock="Right" Content="I/O _benchmark…" IsEnabled="{Binding CanBenchmark}"
+                        Click="OpenBenchmark" Margin="14,0,0,0" ToolTip="Run a separate scan and seek workload in tempdb"/>
                 <TextBlock DockPanel.Dock="Right" Text="Windows authentication" VerticalAlignment="Center" Foreground="#B8D5DF"/>
                 <TextBlock FontSize="20" FontWeight="SemiBold" Foreground="White" Text="SQL Query Optimiser"/>
             </DockPanel>
@@ -308,6 +310,33 @@
                                             </Style>
                                         </DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
+                                    <DataGridTextColumn Header="Leaf pages" Binding="{Binding LeafPages, StringFormat=N0, TargetNullValue=—}"
+                                                        Width="Auto" MinWidth="95">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource Metric}">
+                                                <Setter Property="ToolTip" Value="In-row leaf pages across all partitions. Excludes LOB and overflow pages."/>
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+                                    <DataGridTextColumn Header="Intermediate levels" Binding="{Binding IntermediateLevels, TargetNullValue=—}"
+                                                        Width="Auto" MinWidth="148" ElementStyle="{StaticResource Metric}"/>
+                                    <DataGridTextColumn Header="Depth" Binding="{Binding Depth, TargetNullValue=—}" Width="Auto">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource Metric}">
+                                                <Setter Property="ToolTip" Value="Maximum root-to-leaf levels across partitions, including both endpoints. Intermediate levels exclude the root and leaf."/>
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+                                    <DataGridCheckBoxColumn Header="Unique" Binding="{Binding IsUnique, Mode=OneWay}" Width="80">
+                                        <DataGridCheckBoxColumn.CellStyle>
+                                            <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+                                                <Setter Property="ToolTip" Value="Uniqueness applies to the complete key within the index filter. One-to-one joins require uniqueness on both sides."/>
+                                            </Style>
+                                        </DataGridCheckBoxColumn.CellStyle>
+                                        <DataGridCheckBoxColumn.ElementStyle>
+                                            <Style TargetType="CheckBox" BasedOn="{StaticResource Flag}"/>
+                                        </DataGridCheckBoxColumn.ElementStyle>
+                                    </DataGridCheckBoxColumn>
                                     <DataGridTextColumn Header="Type" Binding="{Binding Type}" Width="Auto" MinWidth="114"/>
                                     <DataGridTextColumn Header="Key columns" Binding="{Binding Keys}" Width="Auto" MinWidth="136"/>
                                     <DataGridTextColumn Header="Included" Binding="{Binding Included}" Width="Auto" MinWidth="88"/>

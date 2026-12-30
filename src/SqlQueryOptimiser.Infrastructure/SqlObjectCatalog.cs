@@ -26,8 +26,16 @@ public sealed class SqlObjectCatalog(IDbConnectionFactory connections) : IObject
         catch (SqlException ex) when (ex.Number is 229 or 297 or 300)
         {
             // Catalog visibility can exceed permission to read performance statistics.
-            command.CommandText = LookupSql(CatalogCounts);
-            return await ExecuteAsync(command, cancellationToken);
+            command.CommandText = LookupSql(PartitionStats, includeDepth: false);
+            try
+            {
+                return await ExecuteAsync(command, cancellationToken);
+            }
+            catch (SqlException denied) when (denied.Number is 229 or 297 or 300)
+            {
+                command.CommandText = LookupSql(CatalogCounts, includeDepth: false);
+                return await ExecuteAsync(command, cancellationToken);
+            }
         }
     }
 
@@ -88,7 +96,9 @@ public sealed class SqlObjectCatalog(IDbConnectionFactory connections) : IObject
             indexes.Add(new(reader.GetString(1), reader.GetString(2), reader.GetBoolean(3),
                 keys, included, reader.IsDBNull(4) ? null : reader.GetString(4), reader.GetBoolean(5),
                 reader.IsDBNull(10) ? null : reader.GetInt64(10),
-                reader.IsDBNull(11) ? null : checked(reader.GetInt64(11) * 8192L)));
+                reader.IsDBNull(11) ? null : checked(reader.GetInt64(11) * 8192L),
+                reader.IsDBNull(12) ? null : reader.GetInt64(12),
+                reader.IsDBNull(13) ? null : reader.GetInt32(13)));
             do
             {
                 if (!reader.IsDBNull(6))
@@ -104,16 +114,32 @@ public sealed class SqlObjectCatalog(IDbConnectionFactory connections) : IObject
 
     // Aggregate before joining index columns so composite keys and INCLUDEs count once.
     private const string PartitionStats = """
-        SELECT index_id, SUM(row_count) AS approx_rows, SUM(used_page_count) AS used_pages
+        SELECT index_id, SUM(row_count) AS approx_rows, SUM(used_page_count) AS used_pages,
+               SUM(in_row_data_page_count) AS leaf_pages
         FROM sys.dm_db_partition_stats WHERE object_id = @id GROUP BY index_id
         """;
 
     private const string CatalogCounts = """
-        SELECT index_id, SUM(rows) AS approx_rows, CAST(NULL AS bigint) AS used_pages
+        SELECT index_id, SUM(rows) AS approx_rows, CAST(NULL AS bigint) AS used_pages,
+               CAST(NULL AS bigint) AS leaf_pages
         FROM sys.partitions WHERE object_id = @id GROUP BY index_id
         """;
 
-    private static string LookupSql(string statistics) => $"""
+    // Never pass a null object ID to this function as SQL Server interprets it as all objects.
+    private const string ReadDepth = """
+        IF @id IS NOT NULL
+        BEGIN
+            INSERT @depth (index_id, levels)
+            SELECT i.index_id, MAX(CONVERT(int, p.index_depth))
+            FROM sys.indexes i
+            CROSS APPLY sys.dm_db_index_physical_stats(DB_ID(), @id, i.index_id, NULL, 'LIMITED') p
+            WHERE i.object_id = @id AND i.type IN (1, 2) AND i.is_disabled = 0
+              AND i.is_hypothetical = 0 AND p.alloc_unit_type_desc = 'IN_ROW_DATA'
+            GROUP BY i.index_id;
+        END;
+        """;
+
+    private static string LookupSql(string statistics, bool includeDepth = true) => $"""
         DECLARE @id int;
         IF (@database IS NULL OR @database = DB_NAME())
            AND (@server IS NULL OR @server = CONVERT(nvarchar(128), SERVERPROPERTY('ServerName')))
@@ -138,10 +164,15 @@ public sealed class SqlObjectCatalog(IDbConnectionFactory connections) : IObject
         FROM sys.columns c JOIN sys.types t ON c.user_type_id = t.user_type_id
         WHERE c.object_id = @id ORDER BY c.column_id;
 
+        DECLARE @depth TABLE(index_id int PRIMARY KEY, levels int);
+        {(includeDepth ? ReadDepth : "")}
+
         SELECT i.index_id, i.name, i.type_desc, i.is_unique, i.filter_definition, i.is_disabled,
                c.name, ic.is_included_column, ic.key_ordinal, ic.is_descending_key,
-               stats.approx_rows, stats.used_pages
+               stats.approx_rows, stats.used_pages,
+               CASE WHEN i.type IN (1, 2) AND i.is_disabled = 0 THEN stats.leaf_pages END, d.levels
         FROM sys.indexes i
+        LEFT JOIN @depth d ON d.index_id = i.index_id
         LEFT JOIN ({statistics}) stats ON stats.index_id = i.index_id
         LEFT JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
         LEFT JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
