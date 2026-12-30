@@ -1,0 +1,41 @@
+<Window x:Class="SqlQueryOptimiser.Wpf.TippingPointWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Key lookup tipping point" WindowStartupLocation="CenterOwner"
+        Width="650" Height="565" MinWidth="450" MinHeight="340"
+        Background="#F3F7F8" Foreground="#183944" FontSize="14">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="Visible"/>
+        <Style TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="LineHeight" Value="23"/>
+        </Style>
+    </Window.Resources>
+    <DockPanel Margin="24">
+        <Button DockPanel.Dock="Bottom" HorizontalAlignment="Right" Content="Close"
+                IsCancel="True" Padding="22,5" Margin="0,12,0,0"/>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <TextBlock Text="{Binding Indexes}" FontWeight="SemiBold"/>
+                <TextBlock Text="{Binding Summary}" FontSize="19" LineHeight="28"
+                           Foreground="#006D65" FontWeight="SemiBold" Margin="0,8,0,12"/>
+                <TextBlock Text="{Binding Details}"/>
+                <StackPanel Visibility="{Binding Available, Converter={StaticResource Visible}}">
+                    <TextBlock Text="{Binding Boundary}" FontWeight="SemiBold" Margin="0,12"/>
+                    <Border Background="White" Padding="16" CornerRadius="6">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <Label Target="{Binding ElementName=Rows}" Content="_Rows requiring lookups" Padding="0,4,14,4"/>
+                                <TextBox x:Name="Rows" Text="{Binding Input, UpdateSourceTrigger=PropertyChanged}"
+                                         Width="160" Padding="6,4"/>
+                            </StackPanel>
+                            <TextBlock Text="{Binding Result}" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Margin="0,14,0,0" Foreground="#436271"
+                               Text="Each logical page visit costs 1, including repeat visits. Assumes one contiguous seek range at average leaf density, rounded up, and one lookup per candidate before residual filtering. Multiple probes, caching, CPU and read-ahead can change the actual plan."/>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

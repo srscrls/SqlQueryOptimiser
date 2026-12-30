@@ -20,6 +20,12 @@ public partial class MainWindow : Window
         Closed += (_, _) => viewModel.Cancel();
     }
 
+    private void OpenEstimate(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: IndexRow { OpenEstimate: { } create } })
+            new TippingPointWindow { Owner = this, DataContext = create() }.ShowDialog();
+    }
+
     private void OpenBenchmark(object sender, RoutedEventArgs e)
     {
         var connection = viewModel.Connection;

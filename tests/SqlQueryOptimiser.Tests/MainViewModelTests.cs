@@ -58,6 +58,12 @@ public class MainViewModelTests
         Assert.Equal("Conditional", vm.Indexes[0].Seek);
         Assert.Contains("join order", vm.Indexes[0].SeekReason);
         Assert.Equal("Not assessed", vm.Indexes[1].Covering);
+        Assert.Equal("Conditional", id.Seek);
+        Assert.Equal("Seek + RID lookup (conditional)", vm.Indexes[0].State);
+        Assert.Equal("—", vm.Indexes[1].State);
+        vm.SelectedColumn = vm.Columns[1];
+        Assert.Equal("No", vm.Indexes[0].Seek);
+        Assert.Contains("City", vm.Indexes[0].SeekReason);
         var changes = new List<string?>();
         vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
         vm.SelectedColumn = vm.Columns[2];
@@ -194,6 +200,41 @@ public class MainViewModelTests
         Assert.False(vm.CanBenchmark);
     }
 
+    [Theory]
+    [InlineData(true, true, "Seek")]
+    [InlineData(true, false, "Seek + Key lookup")]
+    [InlineData(false, true, "Scan")]
+    [InlineData(false, false, "Scan + Key lookup")]
+    public async Task AccessStateUsesWholeQueryWhileSeekFollowsSelection(bool seek, bool cover, string expected)
+    {
+        var report = Sample();
+        var query = report.Analysis!.Query;
+        var table = query.ResolvedObjects[new(1)];
+        var index = table.Indexes[0] with { IncludedColumns = cover ? ["City"] : [] };
+        var clustered = new IndexMetadata("PK", "CLUSTERED", true, [new("Id")], [], null, false);
+        table = table with { Indexes = [index, clustered] };
+        var objects = query.ResolvedObjects.ToDictionary(k => k.Key, v => table);
+        RequiredColumn[] columns = [
+            new("Id", new HashSet<ColumnUse> { ColumnUse.Filter }),
+            new("City", new HashSet<ColumnUse> { ColumnUse.Projection })];
+        var predicate = new ColumnPredicate("Id", seek ? PredicateKind.Equality : PredicateKind.NonSargable, "test");
+        var dependency = new ObjectDependency(new(1), columns, CoveringIndexes.Find(table, columns, StringComparer.Ordinal))
+        {
+            Seeks = table.Indexes.ToDictionary(i => i.Name, i => new IndexAnalyser().Assess(i, columns, [predicate], true))
+        };
+        services.Report = report with { Analysis = report.Analysis with
+            { Query = query with { ResolvedObjects = objects }, Dependencies = [dependency] } };
+        var vm = await Ready();
+        await vm.AnalyseCommand.ExecuteAsync();
+        Assert.Equal(seek && !cover, vm.Indexes[0].CanEstimate);
+        Assert.Equal(expected, vm.Indexes[0].State);
+        Assert.Equal(seek ? "Yes" : "No", vm.Columns[0].Seek);
+        vm.SelectedColumn = vm.Columns[1];
+        Assert.Equal("N/A", vm.Columns[1].Seek);
+        Assert.Equal("N/A", vm.Indexes[0].Seek);
+        Assert.Equal(expected, vm.Indexes[0].State);
+    }
+
     private static DependencyReport Sample()
     {
         var name = new ObjectName("People", "dbo");
@@ -207,7 +248,8 @@ public class MainViewModelTests
         var city = new RequiredColumn("City", new HashSet<ColumnUse> { ColumnUse.Filter });
         return new(new(expanded, [new(new(1), [id, city], []) { Seeks = new Dictionary<string, SeekAssessment>
             {
-                ["IX"] = new(SeekPotential.Conditional, "Id: join equality. Depends on join order and algorithm."),
+                ["IX"] = new(SeekPotential.Conditional, "Id: join equality. Depends on join order and algorithm.")
+                { KeyPotential = new Dictionary<string, SeekPotential> { ["Id"] = SeekPotential.Conditional } },
                 ["Off"] = new(SeekPotential.No, "Index is disabled.")
             } }, new(new(2), [id], ["IX"])], []), []);
     }

@@ -82,6 +82,9 @@ public class IndexAnalyserTests : IObjectCatalog
         Assert.Equal(SeekPotential.Yes, assessment.Potential);
         Assert.Contains("CustomerId: equality", assessment.Reason);
         Assert.Contains("OrderDate: range", assessment.Reason);
+        Assert.Equal(SeekPotential.Yes, assessment.ForColumn("CustomerId"));
+        Assert.Equal(SeekPotential.Yes, assessment.ForColumn("OrderDate"));
+        Assert.Equal(SeekPotential.No, assessment.ForColumn("Amount"));
         Assert.DoesNotContain("Amount: equality", assessment.Reason);
     }
 

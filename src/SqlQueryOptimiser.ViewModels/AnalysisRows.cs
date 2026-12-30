@@ -4,10 +4,26 @@ using SqlQueryOptimiser.Core.Analysis;
 namespace SqlQueryOptimiser.ViewModels;
 
 public sealed record IndexRow(string Name, string Type, string Keys, string Included,
-    string Covering, string Missing, string State, string Seek, string SeekReason,
+    string Covering, string Missing, string Status, string Seek, string SeekReason,
     long? ApproximateRows, long? UsedBytes, bool IsUnique = false, long? LeafPages = null,
     int? IntermediateLevels = null, int? Depth = null)
 {
+    public string State { get; init; } = "—";
+    public Func<TippingPointViewModel>? OpenEstimate { get; init; }
+    public bool CanEstimate => OpenEstimate != null;
+    internal SeekAssessment? Assessment { get; init; }
+
+    internal IndexRow ForColumn(RequiredColumn column)
+    {
+        if (!column.Uses.Contains(ColumnUse.Filter) && !column.Uses.Contains(ColumnUse.Join))
+            return this with { Seek = "N/A", SeekReason = "No filter or join on this column." };
+
+        var potential = Assessment?.ForColumn(column.Name) ?? SeekPotential.Unknown;
+        var reason = potential == SeekPotential.No && Assessment?.Potential is SeekPotential.Yes or SeekPotential.Conditional
+            ? $"{column.Name} is outside the seek prefix. {SeekReason}" : SeekReason;
+        return this with { Seek = potential.ToString(), SeekReason = reason };
+    }
+
     public string Size => UsedBytes switch
     {
         null => "—",
@@ -28,7 +44,11 @@ public sealed record ColumnRow(string Table, string Alias, int Reference, string
     public bool Group => Uses.Contains(ColumnUse.Grouping);
     public bool Order => Uses.Contains(ColumnUse.Ordering);
     public bool Argument => Uses.Contains(ColumnUse.FunctionArgument);
-    public string Label => $"{Table} {Alias}  ·  #{Reference}";
+    public string Seek => !Filter && !Join ? "N/A"
+        : Indexes.Any(i => i.Seek == "Yes") ? "Yes"
+        : Indexes.Any(i => i.Seek == "Conditional") ? "Conditional"
+        : Indexes.Any(i => i.Seek == "Unknown") ? "Unknown" : "No";
+    public string Label => $"{Table} {Alias}  ·  #{Reference}  ·  {Name}";
 }
 
 internal static class AnalysisRows
@@ -53,7 +73,8 @@ internal static class AnalysisRows
                 var type = table.Columns.First(c => c.Name == column.Name).SqlType;
                 var indexed = table.Indexes.Any(i => !i.IsDisabled &&
                     (i.OrderedKeys.Any(k => k.Column == column.Name) || i.IncludedColumns.Contains(column.Name)));
-                yield return new(name, alias, id.Value, column.Name, type, column.Uses, indexed, indexes);
+                yield return new(name, alias, id.Value, column.Name, type, column.Uses, indexed,
+                    indexes.Select(i => i.ForColumn(column)).ToArray());
             }
         }
     }
@@ -69,10 +90,10 @@ internal static class AnalysisRows
         var assessment = uncertain
             ? new SeekAssessment(SeekPotential.Unknown, "Column binding or expansion is incomplete.")
             : dependency.Seeks.GetValueOrDefault(index.Name);
+        var clustered = table.Indexes.FirstOrDefault(i => i.TypeDescription == "CLUSTERED" && !i.IsDisabled);
         var included = index.IncludedColumns.ToList();
         if (index.TypeDescription == "NONCLUSTERED")
         {
-            var clustered = table.Indexes.FirstOrDefault(i => i.TypeDescription == "CLUSTERED" && !i.IsDisabled);
             var explicitColumns = index.OrderedKeys.Select(k => k.Column).Concat(included).ToHashSet();
             foreach (var key in clustered?.OrderedKeys ?? [])
                 if (explicitColumns.Add(key.Column)) included.Add($"{key.Column} (implicit)");
@@ -81,6 +102,24 @@ internal static class AnalysisRows
             string.Join(", ", index.OrderedKeys.Select(k => k.Column + (k.Descending ? " DESC" : ""))),
             string.Join(", ", included), covering, string.Join(", ", missing), state,
             assessment?.Potential.ToString() ?? "Unknown", assessment?.Reason ?? "No predicate analysis available.",
-            index.ApproximateRows, index.UsedBytes, index.IsUnique, index.LeafPages, index.IntermediateLevels, index.Depth);
+            index.ApproximateRows, index.UsedBytes, index.IsUnique, index.LeafPages, index.IntermediateLevels, index.Depth)
+        {
+            Assessment = assessment,
+            OpenEstimate = covering == "No" && clustered != null && index.TypeDescription == "NONCLUSTERED"
+                && assessment?.Potential is SeekPotential.Yes or SeekPotential.Conditional
+                ? () => new TippingPointViewModel(index, clustered) : null,
+            State = AccessState(assessment, covering, clustered != null)
+        };
+    }
+
+    private static string AccessState(SeekAssessment? assessment, string covering, bool clustered)
+    {
+        if (covering == "Not assessed" || assessment == null || assessment.Potential == SeekPotential.Unknown)
+            return "—";
+
+        var operation = assessment.Potential == SeekPotential.No ? "Scan" : "Seek";
+        var lookup = covering == "Yes" ? "" : clustered ? " + Key lookup" : " + RID lookup";
+        var qualifier = assessment.Potential == SeekPotential.Conditional ? " (conditional)" : "";
+        return operation + lookup + qualifier;
     }
 }

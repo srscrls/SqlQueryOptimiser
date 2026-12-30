@@ -2,7 +2,15 @@ namespace SqlQueryOptimiser.Core.Analysis;
 
 public enum SeekPotential { Yes, No, Conditional, Unknown }
 
-public sealed record SeekAssessment(SeekPotential Potential, string Reason);
+public sealed record SeekAssessment(SeekPotential Potential, string Reason)
+{
+    public IReadOnlyDictionary<string, SeekPotential> KeyPotential { get; init; }
+        = new Dictionary<string, SeekPotential>();
+
+    public SeekPotential ForColumn(string column) =>
+        KeyPotential.GetValueOrDefault(column, Potential == SeekPotential.Unknown
+            ? SeekPotential.Unknown : SeekPotential.No);
+}
 
 public enum PredicateKind { Equality, Range, Join, NonSargable, Unknown }
 
@@ -28,6 +36,7 @@ public sealed class IndexAnalyser : IIndexAnalyser
             return new(SeekPotential.Unknown, "Query must imply the index filter.");
 
         var prefix = new List<string>();
+        var keys = new Dictionary<string, SeekPotential>();
         var conditional = false;
         foreach (var key in index.OrderedKeys)
         {
@@ -51,17 +60,15 @@ public sealed class IndexAnalyser : IIndexAnalyser
                     return new(unknown ? SeekPotential.Unknown : SeekPotential.No,
                         $"Leading key {key.Column}: {reason}.{note}");
                 }
+                if (uncertain != null || (blocked == null && referenced))
+                    keys[key.Column] = SeekPotential.Unknown;
                 prefix.Add($"Prefix stops at {key.Column}: {reason}");
                 break;
             }
 
-            if (prefix.Count > 0 && !conditional && match.Kind == PredicateKind.Join)
-            {
-                prefix.Add($"{key.Column} additionally depends on join order");
-                break;
-            }
             prefix.Add($"{key.Column}: {match.Detail}");
             conditional |= match.Kind == PredicateKind.Join;
+            keys[key.Column] = conditional ? SeekPotential.Conditional : SeekPotential.Yes;
             if (match.Kind == PredicateKind.Range)
             {
                 if (prefix.Count < index.OrderedKeys.Count) prefix.Add("Range ends the seek prefix");
@@ -70,6 +77,9 @@ public sealed class IndexAnalyser : IIndexAnalyser
         }
 
         if (conditional) prefix.Add("Depends on join order and algorithm");
-        return new(conditional ? SeekPotential.Conditional : SeekPotential.Yes, string.Join(". ", prefix) + ".");
+        return new(keys[index.OrderedKeys[0].Column], string.Join(". ", prefix) + ".")
+        {
+            KeyPotential = keys
+        };
     }
 }

@@ -275,6 +275,7 @@
                                     <DataGridTextColumn Header="Alias" Binding="{Binding Alias}"/>
                                     <DataGridTextColumn Header="Ref" Binding="{Binding Reference}" MinWidth="48"/>
                                     <DataGridTextColumn Header="Column" Binding="{Binding Name}" Width="2*" MinWidth="140"/>
+                                    <DataGridTextColumn Header="Seek potential" Binding="{Binding Seek}" Width="Auto" MinWidth="116"/>
                                     <DataGridTextColumn Header="Data type" Binding="{Binding DataType}" Width="1.5*" MinWidth="114"/>
                                     <DataGridCheckBoxColumn ElementStyle="{StaticResource Flag}" Header="Project" Binding="{Binding Project, Mode=OneWay}" Width="77"/>
                                     <DataGridCheckBoxColumn ElementStyle="{StaticResource Flag}" Header="Filter" Binding="{Binding Filter, Mode=OneWay}" Width="77"/>
@@ -295,6 +296,41 @@
                             <DataGrid ItemsSource="{Binding Indexes}" FrozenColumnCount="1" RowHeight="NaN" MinRowHeight="31">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Index" Binding="{Binding Name}" Width="Auto" MinWidth="98"/>
+                                    <DataGridTextColumn Header="Key columns" Binding="{Binding Keys}" Width="Auto" MinWidth="136"/>
+                                    <DataGridTextColumn Header="State" Binding="{Binding State}" Width="Auto" MinWidth="82"/>
+                                    <DataGridTemplateColumn Header="Tipping point" Width="Auto">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Button Content="Compare…" Click="OpenEstimate" Padding="8,2" Margin="4,1"
+                                                        Visibility="{Binding CanEstimate, Converter={StaticResource Visible}}"
+                                                        ToolTip="Compare this seek plus key lookups with a clustered scan"/>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTextColumn Header="Seek potential" Binding="{Binding Seek}" Width="Auto" MinWidth="118">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Seek}" Value="Yes"><Setter Property="Foreground" Value="#006D65"/></DataTrigger>
+                                                    <DataTrigger Binding="{Binding Seek}" Value="No"><Setter Property="Foreground" Value="#963B1A"/></DataTrigger>
+                                                    <DataTrigger Binding="{Binding Seek}" Value="Conditional"><Setter Property="Foreground" Value="#855600"/></DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+                                    <DataGridTextColumn Header="Seek reason" Binding="{Binding SeekReason}" Width="*" MinWidth="245">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="TextWrapping" Value="Wrap"/>
+                                                <Setter Property="Margin" Value="0,5"/>
+                                                <Setter Property="ToolTip" Value="{Binding SeekReason}"/>
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+                                    <DataGridTextColumn Header="Covering" ElementStyle="{StaticResource Coverage}" Binding="{Binding Covering}" Width="Auto" MinWidth="90"/>
+                                    <DataGridTextColumn Header="Missing columns" Binding="{Binding Missing}" Width="Auto" MinWidth="136"/>
+                                    <DataGridTextColumn Header="Included" Binding="{Binding Included}" Width="Auto" MinWidth="88"/>
                                     <DataGridTextColumn Header="Approx. rows" Binding="{Binding ApproximateRows, StringFormat=N0, TargetNullValue=—}"
                                                         SortMemberPath="ApproximateRows" Width="Auto" MinWidth="104">
                                         <DataGridTextColumn.ElementStyle>
@@ -338,32 +374,7 @@
                                         </DataGridCheckBoxColumn.ElementStyle>
                                     </DataGridCheckBoxColumn>
                                     <DataGridTextColumn Header="Type" Binding="{Binding Type}" Width="Auto" MinWidth="114"/>
-                                    <DataGridTextColumn Header="Key columns" Binding="{Binding Keys}" Width="Auto" MinWidth="136"/>
-                                    <DataGridTextColumn Header="Included" Binding="{Binding Included}" Width="Auto" MinWidth="88"/>
-                                    <DataGridTextColumn Header="Seek potential" Binding="{Binding Seek}" Width="Auto" MinWidth="118">
-                                        <DataGridTextColumn.ElementStyle>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="FontWeight" Value="SemiBold"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Seek}" Value="Yes"><Setter Property="Foreground" Value="#006D65"/></DataTrigger>
-                                                    <DataTrigger Binding="{Binding Seek}" Value="No"><Setter Property="Foreground" Value="#963B1A"/></DataTrigger>
-                                                    <DataTrigger Binding="{Binding Seek}" Value="Conditional"><Setter Property="Foreground" Value="#855600"/></DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </DataGridTextColumn.ElementStyle>
-                                    </DataGridTextColumn>
-                                    <DataGridTextColumn Header="Seek reason" Binding="{Binding SeekReason}" Width="*" MinWidth="245">
-                                        <DataGridTextColumn.ElementStyle>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="TextWrapping" Value="Wrap"/>
-                                                <Setter Property="Margin" Value="0,5"/>
-                                                <Setter Property="ToolTip" Value="{Binding SeekReason}"/>
-                                            </Style>
-                                        </DataGridTextColumn.ElementStyle>
-                                    </DataGridTextColumn>
-                                    <DataGridTextColumn Header="Covering" ElementStyle="{StaticResource Coverage}" Binding="{Binding Covering}" Width="Auto" MinWidth="90"/>
-                                    <DataGridTextColumn Header="Missing columns" Binding="{Binding Missing}" Width="Auto" MinWidth="136"/>
-                                    <DataGridTextColumn Header="State" Binding="{Binding State}" Width="Auto" MinWidth="82"/>
+                                    <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="Auto" MinWidth="82"/>
                                 </DataGrid.Columns>
                             </DataGrid>
                         </DockPanel>
