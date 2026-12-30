@@ -1,0 +1,43 @@
+using System.IO;
+using System.Windows;
+using Microsoft.Win32;
+using SqlQueryOptimiser.Infrastructure;
+using SqlQueryOptimiser.ViewModels;
+
+namespace SqlQueryOptimiser.Wpf;
+
+public partial class MainWindow : Window
+{
+    private readonly MainViewModel viewModel = new(new QueryFileReader());
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        DataContext = viewModel;
+    }
+
+    private async void OpenFile(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Filter = "SQL scripts (*.sql)|*.sql" };
+        if (dialog.ShowDialog(this) != true) return;
+
+        if (viewModel.Query.Length > 0 &&
+            MessageBox.Show(this, "Replace the current query? Unsaved edits will be lost.",
+                Title, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+
+        IsEnabled = false;
+        try
+        {
+            await viewModel.LoadAsync(dialog.FileName);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, error.Message, Title, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            IsEnabled = true;
+        }
+    }
+}
