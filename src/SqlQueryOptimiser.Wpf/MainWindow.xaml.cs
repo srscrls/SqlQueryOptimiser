@@ -8,12 +8,16 @@ namespace SqlQueryOptimiser.Wpf;
 
 public partial class MainWindow : Window
 {
-    private readonly MainViewModel viewModel = new(new QueryFileReader());
+    private readonly MainViewModel viewModel;
 
     public MainWindow()
     {
         InitializeComponent();
+        var browser = new SqlDatabaseBrowser();
+        var service = new DependencyService(browser, new ScriptDomQueryParser(), new ScriptDomDependencyAnalyser());
+        viewModel = new MainViewModel(new QueryFileReader(), browser, service);
         DataContext = viewModel;
+        Closed += (_, _) => viewModel.Cancel();
     }
 
     private async void OpenFile(object sender, RoutedEventArgs e)

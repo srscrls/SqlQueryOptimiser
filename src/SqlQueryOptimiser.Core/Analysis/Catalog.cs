@@ -1,0 +1,33 @@
+namespace SqlQueryOptimiser.Core.Analysis;
+
+/// <summary>Unquoted identifier parts. Preserve case and resolve names using database collation.</summary>
+public sealed record ObjectName(string Name, string? Schema = null, string? Database = null, string? Server = null);
+
+public enum ObjectKind
+{
+    Table, View, ScalarFunction, InlineTableValuedFunction, MultiStatementTableValuedFunction
+}
+
+public sealed record ColumnMetadata(string Name, string SqlType, bool IsNullable);
+
+public sealed record IndexKey(string Column, bool Descending = false);
+
+public sealed record IndexMetadata(
+    string Name,
+    string TypeDescription,
+    bool IsUnique,
+    IReadOnlyList<IndexKey> OrderedKeys,
+    IReadOnlyList<string> IncludedColumns,
+    string? FilterPredicate,
+    bool IsDisabled,
+    long? ApproximateRows = null,
+    long? UsedBytes = null);
+
+/// <summary>Missing definitions and unknown table sizes are represented by null.</summary>
+public sealed record ObjectMetadata(
+    ObjectName Name,
+    ObjectKind Kind,
+    IReadOnlyList<ColumnMetadata> Columns,
+    IReadOnlyList<IndexMetadata> Indexes,
+    string? DefinitionSql,
+    long? ApproximateTableRows);

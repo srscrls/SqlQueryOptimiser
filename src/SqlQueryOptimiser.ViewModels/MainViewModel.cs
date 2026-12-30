@@ -1,11 +1,86 @@
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using SqlQueryOptimiser.Core;
 
 namespace SqlQueryOptimiser.ViewModels;
 
-public sealed class MainViewModel(IQueryFileReader files) : INotifyPropertyChanged
+public sealed class MainViewModel : INotifyPropertyChanged
 {
+    private readonly IQueryFileReader files;
+    private readonly IDatabaseBrowser browser;
+    private readonly IDependencyService service;
+    private CancellationTokenSource? operation;
+    private ColumnRow[] allRows = [];
+
+    public MainViewModel(IQueryFileReader files, IDatabaseBrowser browser, IDependencyService service)
+    {
+        this.files = files;
+        this.browser = browser;
+        this.service = service;
+        ConnectCommand = new(() => RunAsync(ConnectAsync), () => IsIdle && !string.IsNullOrWhiteSpace(Server));
+        AnalyseCommand = new(() => RunAsync(AnalyseAsync), () => IsIdle && Database != null &&
+            Databases.Contains(Database) && !string.IsNullOrWhiteSpace(Query));
+        CancelCommand = new(() => { Cancel(); return Task.CompletedTask; }, () => !IsIdle);
+    }
+
+    public AsyncCommand ConnectCommand { get; }
+    public AsyncCommand AnalyseCommand { get; }
+    public AsyncCommand CancelCommand { get; }
+    public bool IsIdle => operation == null;
+    public bool IsBusy => !IsIdle;
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    public string Server
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            Changed();
+            if (TrustServerCertificate) TrustServerCertificate = false;
+            else ResetConnection();
+        }
+    } = @"(localdb)\MSSQLLocalDB";
+
+    public bool TrustServerCertificate
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            Changed();
+            ResetConnection();
+        }
+    }
+
+    private ServerConnection Connection => new(Server.Trim(), TrustServerCertificate);
+
+    private void ResetConnection()
+    {
+        Databases = [];
+        Database = null;
+        Reset("Connect to load databases.");
+    }
+
+    public IReadOnlyList<string> Databases
+    {
+        get;
+        private set { field = value; Changed(); }
+    } = [];
+
+    public string? Database
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            Changed();
+            Reset(value == null ? "Choose a database." : "Ready to analyse.");
+        }
+    }
 
     public string Query
     {
@@ -14,10 +89,124 @@ public sealed class MainViewModel(IQueryFileReader files) : INotifyPropertyChang
         {
             if (field == value) return;
             field = value;
-            PropertyChanged?.Invoke(this, new(nameof(Query)));
+            Changed();
+            Reset(Database == null ? "Connect and select a database." : "Ready to analyse.");
         }
-    } = string.Empty;
+    } = "";
 
-    public async Task LoadAsync(string path, CancellationToken cancellationToken = default)
-        => Query = await files.ReadAsync(path, cancellationToken);
+    public string Status
+    {
+        get;
+        private set { field = value; Changed(); }
+    } = "Connect to load databases.";
+
+    public string Diagnostics
+    {
+        get;
+        private set { field = value; Changed(); }
+    } = "";
+
+    public string Search
+    {
+        get;
+        set { if (field == value) return; field = value; Changed(); FilterRows(); }
+    } = "";
+
+    public string ExpandedSql
+    {
+        get;
+        private set { if (field == value) return; field = value; Changed(); }
+    } = "";
+
+    public IReadOnlyList<ColumnRow> Columns { get; private set; } = [];
+    public ColumnRow? SelectedColumn
+    {
+        get;
+        set
+        {
+            if (ReferenceEquals(field, value)) return;
+            field = value;
+            Changed();
+            Changed(nameof(Indexes));
+            Changed(nameof(IndexTitle));
+        }
+    }
+
+    public IReadOnlyList<IndexRow> Indexes => SelectedColumn?.Indexes ?? [];
+    public string IndexTitle => SelectedColumn == null ? "Select a column above" :
+        $"{SelectedColumn.Label}   ·   {Indexes.Count} indexes";
+
+    public async Task LoadAsync(string path, CancellationToken cancellationToken = default) =>
+        Query = await files.ReadAsync(path, cancellationToken);
+
+    public void Cancel() => operation?.Cancel();
+
+    private async Task ConnectAsync(CancellationToken token)
+    {
+        Database = null;
+        Databases = [];
+        Reset("Connecting…");
+        var names = await browser.ListAsync(Connection, token);
+        token.ThrowIfCancellationRequested();
+        Databases = names;
+        Database = names.FirstOrDefault();
+        Status = names.Count == 0 ? "No accessible databases." : $"Connected · {names.Count} databases available";
+    }
+
+    private async Task AnalyseAsync(CancellationToken token)
+    {
+        Reset("Analysing SQL and reading metadata…");
+        var report = await service.AnalyseAsync(Connection, Database!, Query, token);
+        token.ThrowIfCancellationRequested();
+        Diagnostics = string.Join(Environment.NewLine, report.Diagnostics.Select(d => $"{d.Severity}: {d.Message}"));
+        allRows = AnalysisRows.Create(report).ToArray();
+        ExpandedSql = report.Analysis?.Query.ExpandedSql ?? "";
+        FilterRows();
+        Status = report.Analysis is not { } result ? "Check the SQL syntax." :
+            $"{result.Dependencies.Count} table references   ·   {result.Dependencies.Sum(d => d.Columns.Count)} required columns   ·   {report.Diagnostics.Count} diagnostics";
+    }
+
+    private async Task RunAsync(Func<CancellationToken, Task> action)
+    {
+        using var source = new CancellationTokenSource();
+        operation = source;
+        Refresh();
+        try { await action(source.Token); }
+        catch (OperationCanceledException) { Status = "Cancelled."; }
+        catch (Exception error) { Status = "Operation failed."; Diagnostics = error.Message; }
+        finally { operation = null; Refresh(); }
+    }
+
+    private void Reset(string status)
+    {
+        Status = status;
+        Diagnostics = "";
+        ExpandedSql = "";
+        if (allRows.Length > 0)
+        {
+            allRows = [];
+            FilterRows();
+        }
+        Refresh();
+    }
+
+    private void FilterRows()
+    {
+        bool Matches(string text) => text.Contains(Search.Trim(), StringComparison.OrdinalIgnoreCase);
+        Columns = allRows.Where(r => Matches(r.Table) || Matches(r.Name) || Matches(r.Alias)).ToArray();
+        Changed(nameof(Columns));
+        SelectedColumn = Columns.FirstOrDefault();
+    }
+
+    private void Refresh()
+    {
+        Changed(nameof(IsIdle));
+        Changed(nameof(IsBusy));
+        ConnectCommand.Refresh();
+        AnalyseCommand.Refresh();
+        CancelCommand.Refresh();
+    }
+
+    private void Changed([CallerMemberName] string? name = null) =>
+        PropertyChanged?.Invoke(this, new(name));
 }
