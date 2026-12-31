@@ -15,9 +15,52 @@ public class IndexAnalyserTests : IObjectCatalog
                 "CREATE VIEW dbo.Summary AS SELECT CustomerId AS Buyer FROM dbo.Orders", null)
             : new(name, ObjectKind.Table, [new("CustomerId", "int", false), new("OrderDate", "date", false),
                 new("Amount", "int", false), new("Notes", "varchar(50)", true)],
-                [Composite, Composite with { Name = "ByNotes", OrderedKeys = [new("Notes")], IncludedColumns = [] },
+                [Composite with { IsUnique = true, AverageRowsPerLeadingValue = 12,
+                    Histogram = [new(null, 5, 0, 0, 0), new(1, 12, 0, 0, 0), new(11, 30, 90, 9, 10)] }, Composite with { Name = "ByNotes", OrderedKeys = [new("Notes")], IncludedColumns = [] },
                 Composite with { Name = "ByDate", OrderedKeys = [new("OrderDate")] }], null, 100);
         return Task.FromResult<ObjectMetadata?>(metadata);
+    }
+
+    [Theory]
+    [InlineData("CustomerId = 1", 12L, false)]
+    [InlineData("CustomerId = 1 AND OrderDate = @d AND Amount = 2", 1L, true)]
+    [InlineData("CustomerId IN (1, 2)", null, false)]
+    [InlineData("CustomerId > 1", 120L, false)]
+    [InlineData("CustomerId = 11", 30L, false)]
+    [InlineData("CustomerId = 4", 10L, false)]
+    [InlineData("CustomerId = @id", 12L, false)]
+    [InlineData("CustomerId < @id", 60L, false)]
+    [InlineData("CustomerId BETWEEN @start AND @end", 56L, false)]
+    [InlineData("CustomerId BETWEEN 11 AND @end", 21L, false)]
+    [InlineData("11 <= CustomerId", 30L, false)]
+    [InlineData("CustomerId < 11", 102L, false)]
+    [InlineData("CustomerId BETWEEN 1 AND 6", 62L, false)]
+    [InlineData("CustomerId > 1 AND CustomerId < 11", 90L, false)]
+    [InlineData("CustomerId < -1", 0L, false)]
+    public async Task EstimatesSeekRows(string predicate, long? expected, bool unique)
+    {
+        var result = await Analyse($"SELECT CustomerId FROM dbo.Orders WHERE {predicate}");
+        var assessment = Assert.Single(result.Dependencies).Seeks["ByCustomer"];
+        Assert.Equal(expected, assessment.EstimatedRows);
+        Assert.Equal(unique, assessment.UniquePoint);
+    }
+
+    [Fact]
+    public void EstimatesDateRangesAndExactTextBoundaries()
+    {
+        var analyser = new IndexAnalyser();
+        var index = Composite with
+        {
+            Histogram = [new(new DateTime(2026, 1, 1), 8, 0, 0, 0),
+                         new(new DateTime(2026, 1, 11), 12, 90, 9, 10)]
+        };
+        var date = new ColumnPredicate("CustomerId", PredicateKind.Range, "range", new(BoundKind.Less, "2026-01-06"));
+        Assert.Equal(48L, analyser.Assess(index, [], [date], true).EstimatedRows);
+
+        index = index with { Histogram = [new("Blue", 25, 0, 0, 0), new("Red", 50, 10, 2, 5)] };
+        var text = new ColumnPredicate("CustomerId", PredicateKind.Equality, "equality", new(BoundKind.Equal, "Red"));
+        Assert.Equal(50L, analyser.Assess(index, [], [text], true).EstimatedRows);
+        Assert.Null(analyser.Assess(index, [], [date], true).EstimatedRows);
     }
 
     private async Task<DependencyAnalysis> Analyse(string sql)

@@ -319,6 +319,20 @@
                                             </Style>
                                         </DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
+                                    <DataGridTextColumn Header="Expected rows returned" Binding="{Binding ExpectedRows, StringFormat=N0, TargetNullValue=—}" Width="Auto">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="ToolTip" Value="{Binding EstimateSource}"/>
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+                                    <DataGridTextColumn Header="Est. rows read" SortMemberPath="RowsRead" Binding="{Binding RowsReadDisplay, TargetNullValue=—}" Width="Auto">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="ToolTip" Value="{Binding EstimateSource}"/>
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
                                     <DataGridTextColumn Header="Seek reason" Binding="{Binding SeekReason}" Width="*" MinWidth="245">
                                         <DataGridTextColumn.ElementStyle>
                                             <Style TargetType="TextBlock">

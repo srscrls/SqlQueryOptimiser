@@ -33,7 +33,9 @@ public class SqlObjectCatalogTests
         indexes.Rows.Add(2, "IX", "NONCLUSTERED", false, "Id > 0", true, "Notes", true, 0, false);
         indexes.Rows.Add(2, "IX", "NONCLUSTERED", false, "Id > 0", true, "Price", false, 1, true);
         indexes.Rows.Add(2, "IX", "NONCLUSTERED", false, "Id > 0", true, "Id", false, 2, false);
-        using var reader = Results("U ", null, 5_000_000_000, indexes);
+        var histogram = Table(typeof(int), typeof(object), typeof(float), typeof(float), typeof(long), typeof(float));
+        histogram.Rows.Add(1, 42, 1f, 2f, 2L, 1f);
+        using var reader = Results("U ", null, 5_000_000_000, indexes, histogram);
         var result = await SqlObjectCatalog.ReadAsync(reader, default);
         Assert.NotNull(result);
         Assert.Equal(ObjectKind.Table, result.Kind);
@@ -42,6 +44,7 @@ public class SqlObjectCatalogTests
         Assert.Equal(new ColumnMetadata("Notes", "nvarchar(max)", true), Assert.Single(result.Columns));
         Assert.Equal(2, result.Indexes.Count);
         Assert.True(result.Indexes[0].IsUnique);
+        Assert.Equal(1d, result.Indexes[0].AverageRowsPerLeadingValue);
         Assert.Equal(5_000_000_000, result.Indexes[0].ApproximateRows);
         Assert.Equal(3_000_000_000L * 8192, result.Indexes[0].UsedBytes);
         Assert.Equal(2_900_000_000, result.Indexes[0].LeafPages);
@@ -84,13 +87,13 @@ public class SqlObjectCatalogTests
             catalog.FindAsync(new("Orders"), new CancellationToken(true)));
     }
 
-    private static DataTableReader Results(string type, string? definition, long? rows, DataTable? indexes = null)
+    private static DataTableReader Results(string type, string? definition, long? rows, DataTable? indexes = null, DataTable? histogram = null)
     {
         var objects = Table(typeof(string), typeof(string), typeof(string), typeof(string), typeof(string), typeof(long));
         objects.Rows.Add("Orders", "sales", "Shop", type, definition, rows);
         var columns = Table(typeof(string), typeof(string), typeof(bool));
         columns.Rows.Add("Notes", "nvarchar(max)", true);
-        return new DataTableReader([objects, columns, indexes ?? Table(typeof(int))]);
+        return new DataTableReader([objects, columns, indexes ?? Table(typeof(int)), histogram ?? Table(typeof(int))]);
     }
 
     private static DataTable Table(params Type[] types)

@@ -24,6 +24,17 @@ public sealed record IndexRow(string Name, string Type, string Keys, string Incl
         return this with { Seek = potential.ToString(), SeekReason = reason };
     }
 
+    public long? ExpectedRows => Seek == "Yes" ? Assessment?.EstimatedRows : null;
+    public long? RowsRead => Seek == "Yes" ? ExpectedRows ?? ApproximateRows : null;
+    public string? RowsReadDisplay => RowsRead is long rows
+        ? ExpectedRows == null ? $"{rows:N0} (fallback)" : $"{rows:N0}"
+        : null;
+    public string? EstimateSource => Seek != "Yes" ? null
+        : ApproximateRows == 0 ? "Empty index according to approximate counts."
+        : ExpectedRows == null ? "No point estimate. Rows read uses the approximate full index count."
+        : Assessment?.UniquePoint == true ? "Full unique key equality. At most one matching row."
+        : Assessment?.EstimateDetail;
+
     public string Size => UsedBytes switch
     {
         null => "—",

@@ -21,7 +21,16 @@ public sealed class SqlObjectCatalog(IDbConnectionFactory connections) : IObject
         Configure(command, name);
         try
         {
-            return await ExecuteAsync(command, cancellationToken);
+            try
+            {
+                return await ExecuteAsync(command, cancellationToken);
+            }
+            catch (SqlException ex) when (ex.Number is 208 or 229 or 297 or 300)
+            {
+                // Older servers and restricted accounts may lack histogram access.
+                command.CommandText = LookupSql(PartitionStats, histogram: false);
+                return await ExecuteAsync(command, cancellationToken);
+            }
         }
         catch (SqlException ex) when (ex.Number is 229 or 297 or 300)
         {
@@ -47,7 +56,7 @@ public sealed class SqlObjectCatalog(IDbConnectionFactory connections) : IObject
 
     internal static void Configure(DbCommand command, ObjectName name)
     {
-        command.CommandText = LookupSql(PartitionStats);
+        command.CommandText = LookupSql(PartitionStats, histogram: true);
         AddParameter(command, "@name", name.Name);
         AddParameter(command, "@schema", name.Schema);
         AddParameter(command, "@database", name.Database);
@@ -87,18 +96,20 @@ public sealed class SqlObjectCatalog(IDbConnectionFactory connections) : IObject
 
         await reader.NextResultAsync(token);
         var indexes = new List<IndexMetadata>();
+        var histograms = new Dictionary<int, List<HistogramStep>>();
         var hasRow = await reader.ReadAsync(token);
         while (hasRow)
         {
             var id = reader.GetInt32(0);
             var keys = new List<IndexKey>();
             var included = new List<string>();
-            indexes.Add(new(reader.GetString(1), reader.GetString(2), reader.GetBoolean(3),
+            histograms[id] = [];
+            indexes.Add(new IndexMetadata(reader.GetString(1), reader.GetString(2), reader.GetBoolean(3),
                 keys, included, reader.IsDBNull(4) ? null : reader.GetString(4), reader.GetBoolean(5),
                 reader.IsDBNull(10) ? null : reader.GetInt64(10),
                 reader.IsDBNull(11) ? null : checked(reader.GetInt64(11) * 8192L),
                 reader.IsDBNull(12) ? null : reader.GetInt64(12),
-                reader.IsDBNull(13) ? null : reader.GetInt32(13)));
+                reader.IsDBNull(13) ? null : reader.GetInt32(13)) { Histogram = histograms[id] });
             do
             {
                 if (!reader.IsDBNull(6))
@@ -108,6 +119,24 @@ public sealed class SqlObjectCatalog(IDbConnectionFactory connections) : IObject
                 }
                 hasRow = await reader.ReadAsync(token);
             } while (hasRow && reader.GetInt32(0) == id);
+        }
+        // Read steps separately so composite indexes do not duplicate histogram rows.
+        if (await reader.NextResultAsync(token))
+        {
+            while (await reader.ReadAsync(token))
+            {
+                if (!histograms.TryGetValue(reader.GetInt32(0), out var steps)) continue;
+                steps.Add(new(reader.IsDBNull(1) ? null : reader.GetValue(1),
+                    Convert.ToDouble(reader.GetValue(2)), Convert.ToDouble(reader.GetValue(3)),
+                    Convert.ToDouble(reader.GetValue(4)), Convert.ToDouble(reader.GetValue(5))));
+            }
+            for (var i = 0; i < indexes.Count; i++)
+            {
+                var steps = indexes[i].Histogram.Where(h => h.High != null).ToArray();
+                var distinct = steps.Sum(h => h.Distinct + (h.Equal > 0 ? 1 : 0));
+                if (distinct > 0)
+                    indexes[i] = indexes[i] with { AverageRowsPerLeadingValue = steps.Sum(h => h.Range + h.Equal) / distinct };
+            }
         }
         return new(name, kind, columns, indexes, definition, rows);
     }
@@ -139,7 +168,17 @@ public sealed class SqlObjectCatalog(IDbConnectionFactory connections) : IObject
         END;
         """;
 
-    private static string LookupSql(string statistics, bool includeDepth = true) => $"""
+    private const string HistogramSql = """
+        SELECT i.index_id, h.range_high_key, h.equal_rows, h.range_rows,
+               h.distinct_range_rows, h.average_range_rows
+        FROM sys.indexes i
+        CROSS APPLY sys.dm_db_stats_histogram(@id, i.index_id) h
+        WHERE i.object_id = @id AND i.type IN (1, 2) AND i.is_disabled = 0
+          AND i.is_hypothetical = 0 AND i.has_filter = 0
+        ORDER BY i.index_id, h.step_number;
+        """;
+
+    private static string LookupSql(string statistics, bool includeDepth = true, bool histogram = false) => $"""
         DECLARE @id int;
         IF (@database IS NULL OR @database = DB_NAME())
            AND (@server IS NULL OR @server = CONVERT(nvarchar(128), SERVERPROPERTY('ServerName')))
@@ -179,5 +218,6 @@ public sealed class SqlObjectCatalog(IDbConnectionFactory connections) : IObject
         WHERE i.object_id = @id AND i.index_id > 0 AND i.is_hypothetical = 0
           AND (i.has_filter = 0 OR i.filter_definition IS NOT NULL)
         ORDER BY i.index_id, ic.key_ordinal, ic.index_column_id;
+        {(histogram ? HistogramSql : "")}
         """;
 }

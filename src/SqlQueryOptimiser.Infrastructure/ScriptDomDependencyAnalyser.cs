@@ -45,7 +45,7 @@ public sealed class ScriptDomDependencyAnalyser(StringComparer? identifierCompar
         public DependencyAnalysis Run()
         {
             foreach (var table in query.UnderlyingTables) uses[table.Id] = new(comparer);
-            ReadModule(query.Original.Sql, null, null);
+            ReadModule(query.BindingSql ?? query.Original.Sql, null, null);
             var dependencies = new List<ObjectDependency>();
             foreach (var table in query.UnderlyingTables)
             {

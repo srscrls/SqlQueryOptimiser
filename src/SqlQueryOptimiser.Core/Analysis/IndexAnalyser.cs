@@ -4,6 +4,9 @@ public enum SeekPotential { Yes, No, Conditional, Unknown }
 
 public sealed record SeekAssessment(SeekPotential Potential, string Reason)
 {
+    public string? EstimateDetail { get; init; }
+    public bool UniquePoint { get; init; }
+    public long? EstimatedRows { get; init; }
     public IReadOnlyDictionary<string, SeekPotential> KeyPotential { get; init; }
         = new Dictionary<string, SeekPotential>();
 
@@ -12,9 +15,9 @@ public sealed record SeekAssessment(SeekPotential Potential, string Reason)
             ? SeekPotential.Unknown : SeekPotential.No);
 }
 
-public enum PredicateKind { Equality, Range, Join, NonSargable, Unknown }
+public enum PredicateKind { Equality, InList, Range, Join, NonSargable, Unknown }
 
-public sealed record ColumnPredicate(string Column, PredicateKind Kind, string Detail);
+public sealed record ColumnPredicate(string Column, PredicateKind Kind, string Detail, SeekBound? Bound = null);
 
 public interface IIndexAnalyser
 {
@@ -38,10 +41,12 @@ public sealed class IndexAnalyser : IIndexAnalyser
         var prefix = new List<string>();
         var keys = new Dictionary<string, SeekPotential>();
         var conditional = false;
+        var pointKeys = 0;
         foreach (var key in index.OrderedKeys)
         {
             var matches = predicates.Where(p => p.Column == key.Column).ToArray();
             var match = matches.FirstOrDefault(p => p.Kind == PredicateKind.Equality)
+                ?? matches.FirstOrDefault(p => p.Kind == PredicateKind.InList)
                 ?? matches.FirstOrDefault(p => p.Kind == PredicateKind.Range)
                 ?? matches.FirstOrDefault(p => p.Kind == PredicateKind.Join);
             if (match == null)
@@ -66,6 +71,7 @@ public sealed class IndexAnalyser : IIndexAnalyser
                 break;
             }
 
+            if (match.Kind == PredicateKind.Equality && pointKeys == keys.Count) pointKeys++;
             prefix.Add($"{key.Column}: {match.Detail}");
             conditional |= match.Kind == PredicateKind.Join;
             keys[key.Column] = conditional ? SeekPotential.Conditional : SeekPotential.Yes;
@@ -77,9 +83,17 @@ public sealed class IndexAnalyser : IIndexAnalyser
         }
 
         if (conditional) prefix.Add("Depends on join order and algorithm");
+        var uniquePoint = index.IsUnique && pointKeys == index.OrderedKeys.Count;
+        var leading = predicates.Where(p => p.Column == index.OrderedKeys[0].Column).ToArray();
+        var estimate = HistogramEstimator.Estimate(index, leading, pointKeys > 0);
         return new(keys[index.OrderedKeys[0].Column], string.Join(". ", prefix) + ".")
         {
-            KeyPotential = keys
+            KeyPotential = keys,
+            UniquePoint = uniquePoint,
+            EstimateDetail = estimate?.Detail,
+            EstimatedRows = index.ApproximateRows == 0 ? 0
+                : uniquePoint ? 1
+                : estimate?.Rows
         };
     }
 }

@@ -25,7 +25,7 @@ internal sealed class PredicateReader(Func<ColumnReferenceExpression, BoundColum
                 break;
             case BooleanComparisonExpression comparison:
                 Compare(comparison.FirstExpression, comparison.SecondExpression, comparison.ComparisonType);
-                Compare(comparison.SecondExpression, comparison.FirstExpression, comparison.ComparisonType);
+                Compare(comparison.SecondExpression, comparison.FirstExpression, comparison.ComparisonType, reverse: true);
                 break;
             case BooleanIsNullExpression check:
                 Add(check.Expression, check.IsNot ? PredicateKind.Range : PredicateKind.Equality,
@@ -33,10 +33,11 @@ internal sealed class PredicateReader(Func<ColumnReferenceExpression, BoundColum
                 break;
             case BooleanTernaryExpression between when between.TernaryExpressionType == BooleanTernaryExpressionType.Between
                     && IsValue(between.SecondExpression) && IsValue(between.ThirdExpression):
-                Add(between.FirstExpression, PredicateKind.Range, "BETWEEN range");
+                Add(between.FirstExpression, PredicateKind.Range, "BETWEEN range", Bound(between.SecondExpression, BoundKind.GreaterEqual));
+                Add(between.FirstExpression, PredicateKind.Range, "BETWEEN range", Bound(between.ThirdExpression, BoundKind.LessEqual));
                 break;
             case InPredicate { NotDefined: false, Subquery: null } list when list.Values.All(IsValue):
-                Add(list.Expression, PredicateKind.Equality, "IN equality list");
+                Add(list.Expression, PredicateKind.InList, "IN equality list");
                 break;
             case LikePredicate { NotDefined: false, EscapeExpression: null } like:
                 if (like.SecondExpression is not StringLiteral pattern)
@@ -54,7 +55,7 @@ internal sealed class PredicateReader(Func<ColumnReferenceExpression, BoundColum
         }
     }
 
-    private void Compare(ScalarExpression left, ScalarExpression right, BooleanComparisonType op)
+    private void Compare(ScalarExpression left, ScalarExpression right, BooleanComparisonType op, bool reverse = false)
     {
         left = Unwrap(left);
         right = Unwrap(right);
@@ -73,7 +74,16 @@ internal sealed class PredicateReader(Func<ColumnReferenceExpression, BoundColum
         if (IsValue(right))
         {
             var equality = op == BooleanComparisonType.Equals;
-            Add(left, equality ? PredicateKind.Equality : PredicateKind.Range, equality ? "equality" : "range");
+            var kind = op switch
+            {
+                BooleanComparisonType.LessThan => reverse ? BoundKind.Greater : BoundKind.Less,
+                BooleanComparisonType.GreaterThan => reverse ? BoundKind.Less : BoundKind.Greater,
+                BooleanComparisonType.LessThanOrEqualTo => reverse ? BoundKind.GreaterEqual : BoundKind.LessEqual,
+                BooleanComparisonType.GreaterThanOrEqualTo => reverse ? BoundKind.LessEqual : BoundKind.GreaterEqual,
+                _ => BoundKind.Equal
+            };
+            Add(left, equality ? PredicateKind.Equality : PredicateKind.Range, equality ? "equality" : "range",
+                Bound(right, kind));
         }
         else if (right is ColumnReferenceExpression other && resolve(other) is { } bound && resolve(column) is { } target)
         {
@@ -97,12 +107,22 @@ internal sealed class PredicateReader(Func<ColumnReferenceExpression, BoundColum
         _ => false
     };
 
-    private void Add(ScalarExpression expression, PredicateKind kind, string detail)
+    private static SeekBound? Bound(ScalarExpression value, BoundKind kind) => Unwrap(value) switch
+    {
+        VariableReference or GlobalVariableExpression => new(kind, null),
+        IntegerLiteral or NumericLiteral or RealLiteral or StringLiteral => new(kind, ((Literal)Unwrap(value)).Value),
+        UnaryExpression { UnaryExpressionType: UnaryExpressionType.Negative or UnaryExpressionType.Positive } unary
+            when Unwrap(unary.Expression) is Literal number =>
+                new(kind, (unary.UnaryExpressionType == UnaryExpressionType.Negative ? "-" : "") + number.Value),
+        _ => null
+    };
+
+    private void Add(ScalarExpression expression, PredicateKind kind, string detail, SeekBound? bound = null)
     {
         if (Unwrap(expression) is not ColumnReferenceExpression column)
             Transformed(Unwrap(expression));
         else if (resolve(column) is { } target)
-            record(target.Reference, new(target.Name, kind, detail));
+            record(target.Reference, new(target.Name, kind, detail, bound));
     }
 
     private void Transformed(ScalarExpression expression)

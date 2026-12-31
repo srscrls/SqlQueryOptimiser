@@ -26,6 +26,8 @@ public sealed record ExpandedQuery(
     IReadOnlyDictionary<ReferenceId, ObjectMetadata> ResolvedObjects,
     IReadOnlyList<Diagnostic> Diagnostics)
 {
+    public string? BindingSql { get; init; }
+
     /// <summary>Base table occurrences, preserving aliases and paths for self-joins.</summary>
     public IEnumerable<ObjectReference> UnderlyingTables => References.Where(reference =>
         ResolvedObjects.TryGetValue(reference.Id, out var metadata) && metadata.Kind == ObjectKind.Table);

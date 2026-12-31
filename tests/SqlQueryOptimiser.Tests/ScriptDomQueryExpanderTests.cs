@@ -15,6 +15,44 @@ public class ScriptDomQueryExpanderTests
         return new ScriptDomQueryExpander(catalog).ExpandAsync(parsed.Query!, token);
     }
 
+    [Theory]
+    [InlineData("SELECT DISTINCT v.Id FROM V v", false, false)]
+    [InlineData("SELECT DISTINCT Id FROM V", false, false)]
+    [InlineData("SELECT v.Id FROM V v", true, false)]
+    [InlineData("SELECT DISTINCT v.Id FROM V v WHERE v.Flag = 1", true, false)]
+    [InlineData("SELECT DISTINCT v.* FROM V v", true, true)]
+    [InlineData("SELECT DISTINCT v.Id, COUNT(*) FROM V v GROUP BY v.Id", true, true)]
+    public async Task PreviewPreservesRequiredColumnsAndMultiplicity(string sql, bool leftJoin, bool extra)
+    {
+        catalog.Add("V", ObjectKind.View, """
+            CREATE VIEW V AS SELECT a.Id, a.Extra, b.Enabled AS Flag
+            FROM A a INNER JOIN C c ON c.Id=a.Id
+            LEFT JOIN B b ON b.Id=a.Id
+            """);
+        foreach (var name in new[] { "A", "B", "C" }) catalog.Add(name, ObjectKind.Table);
+        var result = await Expand(sql);
+        Assert.Empty(parser.Parse(result.ExpandedSql).Diagnostics);
+        Assert.Equal(leftJoin, result.ExpandedSql.Contains("LEFT JOIN"));
+        Assert.Equal(extra, result.ExpandedSql.Contains("a.Extra"));
+        Assert.Contains("INNER JOIN C", result.ExpandedSql);
+        Assert.Equal(leftJoin ? 3 : 2, result.UnderlyingTables.Count());
+    }
+
+    [Fact]
+    public async Task PreviewKeepsJoinUsedByViewFilter()
+    {
+        catalog.Add("V", ObjectKind.View, """
+            CREATE VIEW V AS SELECT a.Id, a.Extra FROM A a
+            LEFT JOIN B b ON b.Id=a.Id LEFT JOIN C c ON c.Id=b.Id WHERE b.Enabled=1
+            """);
+        foreach (var name in new[] { "A", "B", "C" }) catalog.Add(name, ObjectKind.Table);
+        var result = await Expand("SELECT DISTINCT v.Id FROM V v");
+        Assert.Empty(parser.Parse(result.ExpandedSql).Diagnostics);
+        Assert.Contains("LEFT JOIN B", result.ExpandedSql);
+        Assert.DoesNotContain("LEFT JOIN C", result.ExpandedSql);
+        Assert.Contains("WHERE b.Enabled=1", result.ExpandedSql);
+    }
+
     [Fact]
     public async Task SharedViewMaintainsBothPathsAndCachesMetadata()
     {

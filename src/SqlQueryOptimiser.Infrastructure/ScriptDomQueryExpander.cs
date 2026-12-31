@@ -22,6 +22,7 @@ public sealed class ScriptDomQueryExpander(IObjectCatalog catalog, StringCompare
         private readonly List<Diagnostic> diagnostics = [];
         private readonly List<ObjectName> path = [];
         private readonly List<string> annotations = [];
+        private QuerySpecification? caller;
         private int lastId;
 
         public async Task<ExpandedQuery> RunAsync(ParsedQuery query)
@@ -30,6 +31,9 @@ public sealed class ScriptDomQueryExpander(IObjectCatalog catalog, StringCompare
             references.AddRange(query.References);
             lastId = references.Count == 0 ? 0 : references.Max(r => r.Id.Value);
             var script = Parse(query.Sql, out var errors);
+            if (script.Batches is [{ Statements: [SelectStatement { WithCtesAndXmlNamespaces: null,
+                    QueryExpression: QuerySpecification specification }] }])
+                caller = specification;
             var sites = ReferenceVisitor.Collect(script, comparer);
             var edits = new List<SqlEdit>();
             var aligned = errors.Count == 0 && sites.Select(s => s.Name).SequenceEqual(references.Select(r => r.Name));
@@ -39,7 +43,7 @@ public sealed class ScriptDomQueryExpander(IObjectCatalog catalog, StringCompare
             var preview = SqlEdit.Apply(query.Sql, edits);
             if (annotations.Count > 0)
                 preview += Environment.NewLine + string.Join(Environment.NewLine, annotations);
-            return new(query, preview, references, resolved, diagnostics);
+            return RedundantJoinEliminator.Apply(new(query, preview, references, resolved, diagnostics), comparer);
         }
 
         private async Task VisitAsync(ObjectReference reference, SqlOccurrence? site, string sql, List<SqlEdit> edits)
@@ -85,6 +89,31 @@ public sealed class ScriptDomQueryExpander(IObjectCatalog catalog, StringCompare
             }
 
             var module = statements[0];
+            if (reference.ExpandedFrom == null && caller != null && site != null &&
+                module is ViewStatementBody view && view.SelectStatement.QueryExpression is QuerySpecification viewQuery &&
+                (metadata.Columns.Count == 0 || metadata.Columns.Count == viewQuery.SelectElements.Count))
+            {
+                var pruning = new List<SqlEdit>();
+                var ordinals = new List<int>();
+                ViewPruner.Prune(caller, site, view, definition, pruning, ordinals, comparer);
+                if (pruning.Count > 0)
+                {
+                    var reduced = SqlEdit.Apply(definition, pruning);
+                    var parsed = Parse(reduced, out var parseErrors);
+                    if (parseErrors.Count == 0 && parsed.Batches is [{ Statements: [ViewStatementBody pruned] }])
+                    {
+                        // Keep the catalog cache intact. Another alias may need different outputs.
+                        resolved[reference.Id] = metadata with
+                        {
+                            DefinitionSql = reduced,
+                            Columns = metadata.Columns.Count == 0 ? [] : ordinals.Select(i => metadata.Columns[i]).ToArray()
+                        };
+                        definition = reduced;
+                        module = pruned;
+                    }
+                }
+            }
+
             var nested = new List<SqlEdit>();
             SqlEdit.BindArguments(module, site, sql, edits, nested, comparer);
             path.Add(metadata.Name);

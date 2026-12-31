@@ -23,8 +23,10 @@ public sealed record IndexMetadata(
     long? ApproximateRows = null,
     long? UsedBytes = null,
     long? LeafPages = null,
-    int? Depth = null)
+    int? Depth = null,
+    double? AverageRowsPerLeadingValue = null)
 {
+    public IReadOnlyList<HistogramStep> Histogram { get; init; } = [];
     public int? IntermediateLevels => Depth is > 0 ? Math.Max(Depth.Value - 2, 0) : null;
 }
 
