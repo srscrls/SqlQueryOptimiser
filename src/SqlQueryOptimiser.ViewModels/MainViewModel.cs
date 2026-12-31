@@ -11,6 +11,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private readonly IDependencyService service;
     private CancellationTokenSource? operation;
     public AccessTabViewModel Filters { get; } = new();
+    public FilterCostsViewModel FilterCosts { get; } = new();
     public AccessTabViewModel Joins { get; } = new();
     private ColumnRow[] allRows = [];
 
@@ -164,6 +165,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         token.ThrowIfCancellationRequested();
         Diagnostics = string.Join(Environment.NewLine, report.Diagnostics.Select(d => $"{d.Severity}: {d.Message}"));
         Filters.Load(report, joins: false);
+        FilterCosts.Load(report);
         Joins.Load(report, joins: true);
         allRows = AnalysisRows.Create(report).ToArray();
         ExpandedSql = report.Analysis?.Query.ExpandedSql ?? "";
@@ -189,6 +191,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         Diagnostics = "";
         ExpandedSql = "";
         Filters.Load(null, joins: false);
+        FilterCosts.Load(null);
         Joins.Load(null, joins: true);
         if (allRows.Length > 0)
         {

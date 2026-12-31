@@ -31,9 +31,12 @@ public sealed class LookupCost
     public long RangePages(long rows)
     {
         if (rows < 1 || rows > Rows) throw new ArgumentOutOfRangeException(nameof(rows));
-        // Round up at average leaf density without overflowing a 64-bit product.
-        return (long)(((Int128)rows * IndexLeaves + Rows - 1) / Rows);
+        return RangePages(rows, Rows, IndexLeaves);
     }
+
+    // Round up at average leaf density without overflowing a 64-bit product.
+    internal static long RangePages(long rows, long total, long leaves) =>
+        (long)(((Int128)rows * leaves + total - 1) / total);
 
     public Int128 SeekPages(long rows) => Descent + (Int128)RangePages(rows) + (Int128)rows * LookupDepth;
 

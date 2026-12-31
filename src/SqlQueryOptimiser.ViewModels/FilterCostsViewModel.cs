@@ -1,0 +1,82 @@
+using System.ComponentModel;
+using SqlQueryOptimiser.Core;
+using SqlQueryOptimiser.Core.Analysis;
+
+namespace SqlQueryOptimiser.ViewModels;
+
+public sealed record CostRow(IndexCost Cost)
+{
+    public string Operation => (Cost.Seek ? "Seek" : "Scan") +
+        (!Cost.Lookup ? "" : Cost.Heap ? " + RID lookup" : " + Key lookup");
+}
+
+public sealed record TableCostRow(string Table, string Filters, FilterEstimate Estimate)
+{
+    public IReadOnlyList<CostRow> Paths { get; } = Estimate.Paths.Select(p => new CostRow(p)).ToArray();
+    public CostRow? Best => Paths.FirstOrDefault(p => p.Cost.Pages != null);
+}
+
+public sealed class FilterCostsViewModel : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public IReadOnlyList<TableCostRow> Tables { get; private set; } = [];
+    public TableCostRow? Selected
+    {
+        get;
+        set
+        {
+            if (ReferenceEquals(field, value)) return;
+            field = value;
+            Changed(nameof(Selected));
+        }
+    }
+
+    public bool ShowScanLookups
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            Changed(nameof(ShowScanLookups));
+        }
+    }
+
+    public IReadOnlyList<CostRow> Paths => Selected?.Paths
+        .Where(p => ShowScanLookups || p.Cost.Seek || !p.Cost.Lookup).ToArray() ?? [];
+
+    private void Changed(string name)
+    {
+        PropertyChanged?.Invoke(this, new(name));
+        PropertyChanged?.Invoke(this, new(nameof(Paths)));
+    }
+
+    public void Load(DependencyReport? report)
+    {
+        Tables = Create(report).ToArray();
+        PropertyChanged?.Invoke(this, new(nameof(Tables)));
+        Selected = Tables.FirstOrDefault();
+    }
+
+    private static IEnumerable<TableCostRow> Create(DependencyReport? report)
+    {
+        if (report?.Analysis is not { } analysis ||
+            report.Diagnostics.Any(d => d.Severity != DiagnosticSeverity.Information)) yield break;
+
+        var estimator = new FilterCostEstimator(new IndexAnalyser());
+        var dependencies = analysis.Dependencies.ToDictionary(d => d.Reference);
+        var conditions = analysis.Conditions.Where(c => c.Join == null).ToLookup(c => c.Target);
+        foreach (var reference in analysis.Query.UnderlyingTables)
+        {
+            if (!dependencies.TryGetValue(reference.Id, out var dependency)) continue;
+            var table = analysis.Query.ResolvedObjects[reference.Id];
+            var filters = conditions[reference.Id].ToArray();
+            var name = table.Name.Schema == null ? table.Name.Name : $"{table.Name.Schema}.{table.Name.Name}";
+            var label = $"{name} {reference.Alias}".TrimEnd() + $" · #{reference.Id.Value}";
+            var estimate = estimator.Estimate(table, dependency,
+                filters.SelectMany(c => c.Predicates).ToArray());
+            yield return new(label, filters.Length == 0 ? "No bound filters" :
+                string.Join(" AND ", filters.Select(f => $"({f.Sql})")), estimate);
+        }
+    }
+}

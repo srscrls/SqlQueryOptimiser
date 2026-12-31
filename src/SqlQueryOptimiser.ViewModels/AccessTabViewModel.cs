@@ -7,6 +7,7 @@ namespace SqlQueryOptimiser.ViewModels;
 public sealed record AccessRow(string Table, string Columns, string Sql, string Predicate,
     string? Source, string? Join, long? EstimatedRows, long? TableRows, IReadOnlyList<IndexRow> Indexes)
 {
+    public double? RowsPerSource { get; init; }
     public double? Fraction => TableRows is > 0 ? EstimatedRows / (double)TableRows.Value : null;
     public string Target => $"{Table} · {Columns}";
     public string Seek => Indexes.Any(i => i.Seek == "Yes") ? "Yes"
@@ -85,7 +86,10 @@ public sealed class AccessTabViewModel : INotifyPropertyChanged
             var source = item.Source is { } id ? $"{labels[id]} · {string.Join(", ", item.SourceColumns!)}" : null;
             yield return new(labels[item.Target], string.Join(", ", item.Predicates.Select(p => p.Column).Distinct()),
                 item.Sql, string.Join(", ", item.Predicates.Select(p => p.Detail).Distinct()), source,
-                item.Join?.ToString().ToUpperInvariant(), estimate, table.ApproximateTableRows, indexes);
+                item.Join?.ToString().ToUpperInvariant(), estimate, table.ApproximateTableRows, indexes)
+            {
+                RowsPerSource = uncertain || !joins ? null : JoinEstimator.RowsPerSource(query, item)
+            };
         }
     }
 }

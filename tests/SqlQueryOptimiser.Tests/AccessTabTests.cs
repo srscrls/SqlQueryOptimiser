@@ -22,15 +22,63 @@ public class AccessTabTests : IObjectCatalog
 
     private async Task<AccessTabViewModel> Load(string sql, bool joins = false)
     {
+        var tab = new AccessTabViewModel();
+        tab.Load(await Analyse(sql), joins);
+        return tab;
+    }
+
+    private async Task<DependencyReport> Analyse(string sql)
+    {
         var parsed = new ScriptDomQueryParser().Parse(sql);
         Assert.Empty(parsed.Diagnostics);
         var expanded = await new ScriptDomQueryExpander(this).ExpandAsync(parsed.Query!);
         Assert.Empty(expanded.Diagnostics);
         var analysis = new ScriptDomDependencyAnalyser().Analyse(expanded);
         Assert.Empty(analysis.Diagnostics);
-        var tab = new AccessTabViewModel();
-        tab.Load(new DependencyReport(analysis, []), joins);
-        return tab;
+        return new DependencyReport(analysis, []);
+    }
+
+    [Fact]
+    public async Task JoinFanoutUsesBothDomainsAndPreservesOuterRows()
+    {
+        var tab = await Load("SELECT a.Id FROM Orders a JOIN Orders b ON a.Code=b.Id", true);
+        Assert.Equal(1d, tab.Rows[0].RowsPerSource);
+        Assert.Equal(1d, tab.Rows[1].RowsPerSource);
+        var average = await Load("SELECT a.Id FROM Orders a JOIN Orders b ON a.Code=b.Code", true);
+        Assert.All(average.Rows, row => Assert.Equal(10d, row.RowsPerSource));
+        var unknown = await Load("SELECT a.Id FROM Orders a JOIN Orders b ON a.Notes=b.Notes", true);
+        Assert.All(unknown.Rows, row => Assert.Null(row.RowsPerSource));
+        var report = await Analyse("SELECT a.Id FROM Orders a LEFT JOIN Orders b ON b.Id=a.Id");
+        var query = report.Analysis!.Query;
+        var join = Assert.Single(report.Analysis.Conditions);
+        var tables = query.ResolvedObjects.ToDictionary(k => k.Key, v => v.Value);
+        tables[join.Target] = tables[join.Target] with { ApproximateTableRows = 25 };
+        query = query with { ResolvedObjects = tables };
+        Assert.Equal(1d, JoinEstimator.RowsPerSource(query, join));
+        Assert.Equal(0.25, JoinEstimator.RowsPerSource(query, join with { Join = JoinKind.Inner }));
+        tables[join.Target] = tables[join.Target] with { ApproximateTableRows = 0 };
+        Assert.Equal(1d, JoinEstimator.RowsPerSource(query, join));
+        Assert.Equal(0d, JoinEstimator.RowsPerSource(query, join with { Join = JoinKind.Inner }));
+    }
+
+    [Fact]
+    public async Task CostsKeepAliasesSeparateExcludeJoinKeysAndResetSelection()
+    {
+        var vm = new FilterCostsViewModel();
+        vm.Load(await Analyse("SELECT a.Notes,b.Notes FROM Orders a JOIN Orders b ON a.Id=b.Id WHERE a.Code=3 AND b.Id=4"));
+        Assert.Equal(2, vm.Tables.Count);
+        Assert.Equal(10L, vm.Selected!.Estimate.OutputRows);
+        Assert.Equal("OrdersSmall", vm.Selected.Best!.Cost.Index);
+        Assert.Equal(2m, vm.Selected.Best.Cost.Pages);
+        Assert.DoesNotContain(vm.Paths, p => !p.Cost.Seek && p.Cost.Lookup);
+        vm.ShowScanLookups = true;
+        Assert.Contains(vm.Paths, p => !p.Cost.Seek && p.Cost.Lookup);
+        vm.Selected = vm.Tables[1];
+        Assert.Equal(1L, vm.Selected.Estimate.OutputRows);
+        Assert.Equal("PK", vm.Selected.Best!.Cost.Index);
+        vm.Load(null);
+        Assert.Empty(vm.Paths);
+        Assert.Null(vm.Selected);
     }
 
     [Fact]
