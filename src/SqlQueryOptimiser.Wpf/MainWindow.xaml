@@ -191,6 +191,29 @@
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="Margin" Value="12,0"/>
         </Style>
+        <DataTemplate x:Key="AccessIndexes">
+            <DockPanel Background="White">
+                <DockPanel DockPanel.Dock="Top" Margin="12,8">
+                    <CheckBox DockPanel.Dock="Right" IsChecked="{Binding ShowScanLookups}" Content="{Binding ToggleLabel}"/>
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
+                </DockPanel>
+                <TextBlock DockPanel.Dock="Bottom" Margin="12,5" Foreground="#346275" TextWrapping="Wrap"
+                           Text="Ranked by access type, then leaf pages. Coverage uses all required columns."/>
+                <DataGrid ItemsSource="{Binding Indexes}"  CanUserSortColumns="False">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Index" Binding="{Binding Name}" Width="Auto"/>
+                        <DataGridTextColumn Header="Key columns" Binding="{Binding Keys}" Width="Auto"/>
+                        <DataGridTextColumn Header="State" Binding="{Binding State}" Width="Auto"/>
+                        <DataGridTextColumn Header="Seek potential" Binding="{Binding Seek}" Width="Auto"/>
+                        <DataGridTextColumn Header="Leaf pages ↑" Binding="{Binding LeafPages, StringFormat=N0, TargetNullValue=—}" Width="Auto"/>
+                        <DataGridTextColumn Header="Covering" Binding="{Binding Covering}" Width="Auto"/>
+                        <DataGridTextColumn Header="Size" Binding="{Binding Size}" Width="Auto"/>
+                        <DataGridTextColumn Header="Missing" Binding="{Binding Missing}" Width="Auto"/>
+                        <DataGridTextColumn Header="Seek reason" Binding="{Binding SeekReason}" Width="Auto"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </DockPanel>
+        </DataTemplate>
     </Window.Resources>
     <DockPanel Background="#F1F5F8">
         <Border DockPanel.Dock="Top" Background="#132E44" Padding="20,12">
@@ -392,6 +415,72 @@
                                 </DataGrid.Columns>
                             </DataGrid>
                         </DockPanel>
+                    </Grid>
+                </TabItem>
+                <TabItem Header="_Filters">
+                    <Grid DataContext="{Binding Filters}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" MinHeight="84"/>
+                            <RowDefinition Height="6"/>
+                            <RowDefinition Height="1.4*" MinHeight="110"/>
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.4*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <DockPanel Background="White" Margin="0,0,5,0">
+                            <TextBlock DockPanel.Dock="Top" Margin="12,8" FontWeight="SemiBold" Text="Filter conditions · independent estimates"/>
+                            <DataGrid ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected, Mode=TwoWay}" CanUserSortColumns="False">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Table" Binding="{Binding Table}" Width="Auto"/>
+                                    <DataGridTextColumn Header="Condition" Binding="{Binding Sql}" Width="Auto"/>
+                                    <DataGridTextColumn Header="Est. rows ↑" Binding="{Binding EstimatedRows, StringFormat=N0, TargetNullValue=—}" Width="Auto"/>
+                                    <DataGridTextColumn Header="Match %" Binding="{Binding Fraction, StringFormat=P2, TargetNullValue=—}" Width="Auto"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                        <DockPanel Background="White" Grid.Column="1">
+                            <TextBlock DockPanel.Dock="Top" Margin="12,8" FontWeight="SemiBold" Text="Filter columns"/>
+                            <DataGrid ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected, Mode=TwoWay}" CanUserSortColumns="False">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Table" Binding="{Binding Table}" Width="Auto"/>
+                                    <DataGridTextColumn Header="Column" Binding="{Binding Columns}" Width="Auto"/>
+                                    <DataGridTextColumn Header="Predicate" Binding="{Binding Predicate}" Width="Auto"/>
+                                    <DataGridTextColumn Header="Seek potential" Binding="{Binding Seek}" Width="Auto"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                        <GridSplitter Grid.Row="1" Grid.ColumnSpan="2"/>
+                        <ContentControl Grid.Row="2" Grid.ColumnSpan="2" Content="{Binding}" ContentTemplate="{StaticResource AccessIndexes}"/>
+                    </Grid>
+                </TabItem>
+                <TabItem Header="_Joins">
+                    <Grid DataContext="{Binding Joins}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="2*" MinWidth="240"/>
+                            <ColumnDefinition Width="3*" MinWidth="300"/>
+                        </Grid.ColumnDefinitions>
+                        <DockPanel Background="White" Margin="0,0,6,0">
+                            <TextBlock DockPanel.Dock="Top" Margin="12,8" FontWeight="SemiBold" Text="Join directions · source → target"/>
+                            <TextBlock DockPanel.Dock="Bottom" Margin="10,6" TextWrapping="Wrap" Foreground="#346275"
+                                       Text="Outer joins start with the preserved side. A conditional seek assumes a nested loops probe."/>
+                            <DataGrid ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected, Mode=TwoWay}" RowHeight="NaN" MinRowHeight="48">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Join" Binding="{Binding Join}" Width="Auto"/>
+                                    <DataGridTemplateColumn Header="Source → Target" Width="*">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Margin="0,5" ToolTip="{Binding Sql}">
+                                                    <TextBlock Text="{Binding Source}" TextWrapping="Wrap"/>
+                                                    <TextBlock Text="{Binding Target, StringFormat='→ {0}'}" Foreground="#006D65" TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                        <ContentControl Grid.Column="1" Content="{Binding}" ContentTemplate="{StaticResource AccessIndexes}"/>
                     </Grid>
                 </TabItem>
                 <TabItem Header="_Expanded SQL">

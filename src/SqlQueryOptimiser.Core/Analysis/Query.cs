@@ -50,4 +50,17 @@ public sealed record ObjectDependency(
 public sealed record DependencyAnalysis(
     ExpandedQuery Query,
     IReadOnlyList<ObjectDependency> Dependencies,
-    IReadOnlyList<Diagnostic> Diagnostics);
+    IReadOnlyList<Diagnostic> Diagnostics)
+{
+    public IReadOnlyList<AccessCondition> Conditions { get; init; } = [];
+}
+
+public enum JoinKind { Inner, Left, Right }
+
+/// <summary>One independent filter or a directed set of join keys, scoped to a table occurrence.</summary>
+public sealed record AccessCondition(string Sql, ReferenceId Target, IReadOnlyList<ColumnPredicate> Predicates,
+    JoinKind? Join = null, ReferenceId? Source = null, IReadOnlyList<string>? SourceColumns = null)
+{
+    public IReadOnlyDictionary<string, SeekAssessment> Seeks { get; init; } =
+        new Dictionary<string, SeekAssessment>();
+}

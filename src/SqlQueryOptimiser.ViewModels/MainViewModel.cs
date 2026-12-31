@@ -10,6 +10,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private readonly IDatabaseBrowser browser;
     private readonly IDependencyService service;
     private CancellationTokenSource? operation;
+    public AccessTabViewModel Filters { get; } = new();
+    public AccessTabViewModel Joins { get; } = new();
     private ColumnRow[] allRows = [];
 
     public MainViewModel(IQueryFileReader files, IDatabaseBrowser browser, IDependencyService service)
@@ -161,6 +163,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         var report = await service.AnalyseAsync(Connection, Database!, Query, token);
         token.ThrowIfCancellationRequested();
         Diagnostics = string.Join(Environment.NewLine, report.Diagnostics.Select(d => $"{d.Severity}: {d.Message}"));
+        Filters.Load(report, joins: false);
+        Joins.Load(report, joins: true);
         allRows = AnalysisRows.Create(report).ToArray();
         ExpandedSql = report.Analysis?.Query.ExpandedSql ?? "";
         FilterRows();
@@ -184,6 +188,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         Status = status;
         Diagnostics = "";
         ExpandedSql = "";
+        Filters.Load(null, joins: false);
+        Joins.Load(null, joins: true);
         if (allRows.Length > 0)
         {
             allRows = [];

@@ -8,6 +8,15 @@ public sealed record IndexRow(string Name, string Type, string Keys, string Incl
     long? ApproximateRows, long? UsedBytes, bool IsUnique = false, long? LeafPages = null,
     int? IntermediateLevels = null, int? Depth = null)
 {
+    internal int Rank => (Assessment?.Potential, Covering) switch
+    {
+        (SeekPotential.Yes or SeekPotential.Conditional, "Yes") => 0,
+        (SeekPotential.Yes or SeekPotential.Conditional, "No") => 1,
+        (SeekPotential.No, "Yes") => 2,
+        (SeekPotential.No, "No") => 3,
+        _ => 4
+    };
+
     public string State { get; init; } = "—";
     public Func<TippingPointViewModel>? OpenEstimate { get; init; }
     public bool CanEstimate => OpenEstimate != null;
@@ -90,7 +99,7 @@ internal static class AnalysisRows
         }
     }
 
-    private static IndexRow Describe(ObjectMetadata table, IndexMetadata index, ObjectDependency dependency, bool uncertain)
+    internal static IndexRow Describe(ObjectMetadata table, IndexMetadata index, ObjectDependency dependency, bool uncertain)
     {
         var supported = index.TypeDescription is "CLUSTERED" or "NONCLUSTERED";
         var state = index.IsDisabled ? "Disabled" : index.FilterPredicate != null ? "Filtered" : "Enabled";

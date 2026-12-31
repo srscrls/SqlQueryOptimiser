@@ -32,6 +32,7 @@ public sealed class ScriptDomDependencyAnalyser(StringComparer? identifierCompar
     private sealed class Analysis(ExpandedQuery query, StringComparer comparer, IIndexAnalyser indexAnalyser)
     {
         private readonly Dictionary<ReferenceId, Dictionary<string, HashSet<ColumnUse>>> uses = [];
+        public AccessConditions Conditions { get; } = new();
         private readonly Dictionary<ReferenceId, List<ColumnPredicate>> predicates = [];
         public void Record(ReferenceId id, ColumnPredicate predicate)
         {
@@ -47,12 +48,12 @@ public sealed class ScriptDomDependencyAnalyser(StringComparer? identifierCompar
             foreach (var table in query.UnderlyingTables) uses[table.Id] = new(comparer);
             ReadModule(query.BindingSql ?? query.Original.Sql, null, null);
             var dependencies = new List<ObjectDependency>();
+            var complete = diagnostics.Count == 0 && !query.Diagnostics.Any(d => d.Severity != DiagnosticSeverity.Information);
             foreach (var table in query.UnderlyingTables)
             {
                 var metadata = query.ResolvedObjects[table.Id];
                 var columns = metadata.Columns.Where(c => uses[table.Id].ContainsKey(c.Name))
                     .Select(c => new RequiredColumn(c.Name, uses[table.Id][c.Name])).ToArray();
-                var complete = diagnostics.Count == 0 && !query.Diagnostics.Any(d => d.Severity != DiagnosticSeverity.Information);
                 var indexes = complete ? CoveringIndexes.Find(metadata, columns, comparer) : [];
                 var facts = predicates.GetValueOrDefault(table.Id) ?? [];
                 dependencies.Add(new(table.Id, columns, indexes)
@@ -61,7 +62,10 @@ public sealed class ScriptDomDependencyAnalyser(StringComparer? identifierCompar
                         i => indexAnalyser.Assess(i, columns, facts, complete))
                 });
             }
-            return new(query, dependencies, diagnostics);
+            return new(query, dependencies, diagnostics)
+            {
+                Conditions = Conditions.Assess(query, indexAnalyser, complete)
+            };
         }
 
         private List<Output> ReadModule(string sql, ReferenceId? parent, ObjectMetadata? metadata)
@@ -222,6 +226,7 @@ public sealed class ScriptDomDependencyAnalyser(StringComparer? identifierCompar
                 else Read(element, scope, ColumnUse.Projection);
             }
 
+            analysis.Conditions.Read(select.WhereClause?.SearchCondition, c => Resolve(c, scope)?.Origin);
             AnalysePredicate(select.WhereClause?.SearchCondition, scope);
             Read(select.WhereClause, scope, ColumnUse.Filter);
             Read(select.HavingClause, scope, ColumnUse.Filter);
@@ -243,10 +248,17 @@ public sealed class ScriptDomDependencyAnalyser(StringComparer? identifierCompar
         {
             if (table is JoinTableReference join)
             {
+                var start = scope.Sources.Count;
                 AddSource(scope, join.FirstTableReference);
+                var split = scope.Sources.Count;
                 AddSource(scope, join.SecondTableReference);
                 if (join is QualifiedJoin qualified)
                 {
+                    HashSet<ReferenceId> Origins(int from, int to) => scope.Sources.GetRange(from, to - from)
+                        .SelectMany(s => s.Columns).Select(c => c.Origin).OfType<BoundColumn>()
+                        .Select(c => c.Reference).ToHashSet();
+                    analysis.Conditions.Read(qualified.SearchCondition, c => Resolve(c, scope)?.Origin,
+                        qualified.QualifiedJoinType, Origins(start, split), Origins(split, scope.Sources.Count));
                     if (qualified.QualifiedJoinType == QualifiedJoinType.Inner)
                         AnalysePredicate(qualified.SearchCondition, scope);
                     Read(qualified.SearchCondition, scope, ColumnUse.Join);
