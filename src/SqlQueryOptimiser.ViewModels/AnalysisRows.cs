@@ -18,6 +18,7 @@ public sealed record IndexRow(string Name, string Type, string Keys, string Incl
     };
 
     public string State { get; init; } = "—";
+    public double? ProbeRows { get; init; }
     public Func<TippingPointViewModel>? OpenEstimate { get; init; }
     public bool CanEstimate => OpenEstimate != null;
     internal SeekAssessment? Assessment { get; init; }

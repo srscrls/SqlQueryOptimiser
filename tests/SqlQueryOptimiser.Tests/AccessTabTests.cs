@@ -39,6 +39,92 @@ public class AccessTabTests : IObjectCatalog
     }
 
     [Fact]
+    public async Task SparseTargetDistinguishesJoinOutputFromProbeWork()
+    {
+        var report = await Analyse("SELECT a.Id,b.Notes FROM Orders a JOIN Buyers b ON a.Id=b.Code");
+        var query = report.Analysis!.Query;
+        var tables = query.ResolvedObjects.ToDictionary(k => k.Key, v => v.Value);
+        tables[new(1)] = tables[new(1)] with { ApproximateTableRows = 4886 };
+        var target = tables[new(2)];
+        tables[new(2)] = target with
+        {
+            ApproximateTableRows = 2513,
+            Indexes = target.Indexes.Select(i => i with
+            {
+                ApproximateRows = 2513, AverageRowsPerLeadingValue = 2490d / 2086
+            }).ToArray()
+        };
+        var tab = new AccessTabViewModel();
+        tab.Load(report with { Analysis = report.Analysis with { Query = query with { ResolvedObjects = tables } } }, true);
+        Assert.Equal(0.51, tab.Selected!.RowsPerSource!.Value, 2);
+        Assert.Equal(1.19, tab.Indexes.First().ProbeRows!.Value, 2);
+        Assert.Equal(2513d, tab.Indexes.Single(i => i.Name == "PK").ProbeRows);
+    }
+
+    [Fact]
+    public async Task IndexProbeShowsTargetFrequencyOrFullScanInsteadOfDomainAverage()
+    {
+        var tab = await Load("SELECT a.Id,b.Notes FROM Orders a JOIN Buyers b ON a.Id=b.Code", true);
+        Assert.Equal(1d, tab.Selected!.RowsPerSource);
+        Assert.Equal(10d, tab.Indexes.Single(i => i.Name == "BuyersSmall").ProbeRows);
+        Assert.Equal(100d, tab.Indexes.Single(i => i.Name == "PK").ProbeRows);
+        tab.Selected = tab.Rows[1];
+        Assert.Equal(1d, tab.Indexes.Single(i => i.Name == "PK").ProbeRows);
+    }
+
+    [Fact]
+    public async Task SmallFilteredInputDrivesIndexedLoopsEvenWhenWrittenLast()
+    {
+        var vm = new FilterCostsViewModel();
+        vm.Load(await Analyse("SELECT a.Notes,b.Notes FROM Orders a JOIN Buyers b ON a.Id=b.Id WHERE b.Id=3"));
+        var plan = vm.Plan;
+        Assert.Equal("Buyers b", plan.Steps[0].Table);
+        Assert.Equal("Nested loops", plan.Steps[1].Algorithm);
+        Assert.Equal(2d, plan.Steps[1].LoopPages);
+        // The three-page Notes index also carries the clustered Id.
+        Assert.Equal(3d, plan.Steps[1].HashPages);
+        Assert.Equal(4d, plan.Pages);
+        vm.Load(null);
+        Assert.Empty(vm.Plan.Steps);
+    }
+
+    [Fact]
+    public async Task LargeInputFavoursHashAndProcessesEveryReferenceOnce()
+    {
+        var vm = new FilterCostsViewModel();
+        vm.Load(await Analyse("SELECT a.Notes,b.Notes,c.Notes FROM Orders a JOIN Buyers b ON a.Id=b.Id JOIN Orders c ON b.Id=c.Id"));
+        Assert.Equal(3, vm.Plan.Steps.Select(s => s.Table).Distinct().Count());
+        Assert.All(vm.Plan.Steps.Skip(1), s => Assert.Equal("Hash join", s.Algorithm));
+        Assert.All(vm.Plan.Steps, step => Assert.Equal("Other", step.Index));
+        Assert.Equal(9d, vm.Plan.Pages);
+    }
+
+    [Fact]
+    public async Task LiteralOnDriverUsesMatchingTargetHistogramStep()
+    {
+        var report = await Analyse("SELECT a.Notes,b.Notes FROM Orders a JOIN Buyers b ON a.Id=b.Code WHERE a.Id=3");
+        var query = report.Analysis!.Query;
+        var tables = query.ResolvedObjects.ToDictionary(k => k.Key, v => v.Value);
+        var target = tables[new(2)];
+        tables[new(2)] = target with { Indexes = target.Indexes.Select(i => i.OrderedKeys[0].Column == "Code"
+            ? i with { Histogram = [new(3, 7, 0, 0, 0)] } : i).ToArray() };
+        var vm = new FilterCostsViewModel();
+        vm.Load(report with { Analysis = report.Analysis with { Query = query with { ResolvedObjects = tables } } });
+        Assert.Equal(7d, vm.Plan.Steps.Last().OutputRows, 5);
+    }
+
+    [Fact]
+    public async Task PreservesRightJoinAndDeclinesUnsafeOuterReordering()
+    {
+        var vm = new FilterCostsViewModel();
+        vm.Load(await Analyse("SELECT a.Id FROM Orders a RIGHT JOIN Buyers b ON a.Id=b.Id"));
+        Assert.Equal("Buyers b", vm.Plan.Steps.First().Table);
+        vm.Load(await Analyse("SELECT a.Id FROM Orders a LEFT JOIN Buyers b ON a.Id=b.Id JOIN Orders c ON b.Id=c.Id"));
+        Assert.Empty(vm.Plan.Steps);
+        Assert.Contains("outer", vm.Plan.Summary);
+    }
+
+    [Fact]
     public async Task JoinFanoutUsesBothDomainsAndPreservesOuterRows()
     {
         var tab = await Load("SELECT a.Id FROM Orders a JOIN Orders b ON a.Code=b.Id", true);

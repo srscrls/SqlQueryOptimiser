@@ -78,7 +78,10 @@ public sealed class AccessTabViewModel : INotifyPropertyChanged
             var table = query.ResolvedObjects[item.Target];
             var dependency = dependencies[item.Target] with { Seeks = item.Seeks };
             var indexes = table.Indexes.Where(i => !i.IsDisabled)
-                .Select(i => AnalysisRows.Describe(table, i, dependency, uncertain))
+                .Select(i => AnalysisRows.Describe(table, i, dependency, uncertain) with
+                {
+                    ProbeRows = joins && !uncertain ? JoinEstimator.RowsRead(i, item) : null
+                })
                 .OrderBy(i => i.Rank).ThenBy(i => i.LeafPages ?? long.MaxValue)
                 .ThenBy(i => i.UsedBytes ?? long.MaxValue).ThenBy(i => i.Name).ToArray();
             var estimate = indexes.Where(i => i.ExpectedRows != null)

@@ -2,6 +2,18 @@ namespace SqlQueryOptimiser.Core.Analysis;
 
 public static class JoinEstimator
 {
+    /// <summary>Rows visited by one probe, before residual filtering. A scan visits the entire index.</summary>
+    public static double? RowsRead(IndexMetadata index, AccessCondition join)
+    {
+        if (index.IsDisabled || index.FilterPredicate != null || join.Join == null ||
+            !join.Seeks.TryGetValue(index.Name, out var seek) || seek.Potential == SeekPotential.Unknown)
+            return null;
+        if (seek.Potential == SeekPotential.No || index.ApproximateRows == 0) return index.ApproximateRows;
+        if (index.IsUnique && index.OrderedKeys.All(k => seek.ForColumn(k.Column) == SeekPotential.Conditional))
+            return 1;
+        return index.AverageRowsPerLeadingValue;
+    }
+
     /// <summary>Average output per driving row before other filters. Assumes uniform, overlapping key domains.</summary>
     public static double? RowsPerSource(ExpandedQuery query, AccessCondition join)
     {

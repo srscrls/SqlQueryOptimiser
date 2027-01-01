@@ -20,6 +20,7 @@ public sealed class FilterCostsViewModel : INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged;
     public IReadOnlyList<TableCostRow> Tables { get; private set; } = [];
+    public JoinPlan Plan { get; private set; } = new("Analyse a query to compare join orders.", []);
     public TableCostRow? Selected
     {
         get;
@@ -53,12 +54,17 @@ public sealed class FilterCostsViewModel : INotifyPropertyChanged
 
     public void Load(DependencyReport? report)
     {
-        Tables = Create(report).ToArray();
+        var costs = new Dictionary<ReferenceId, FilterEstimate>();
+        Tables = Create(report, costs).ToArray();
+        Plan = report?.Analysis == null ? new("Analyse a query to compare join orders.", [])
+            : costs.Count == 0 ? new("No complete table estimates available.", [])
+            : JoinPlanner.Plan(report.Analysis, costs);
+        PropertyChanged?.Invoke(this, new(nameof(Plan)));
         PropertyChanged?.Invoke(this, new(nameof(Tables)));
         Selected = Tables.FirstOrDefault();
     }
 
-    private static IEnumerable<TableCostRow> Create(DependencyReport? report)
+    private static IEnumerable<TableCostRow> Create(DependencyReport? report, Dictionary<ReferenceId, FilterEstimate> costs)
     {
         if (report?.Analysis is not { } analysis ||
             report.Diagnostics.Any(d => d.Severity != DiagnosticSeverity.Information)) yield break;
@@ -75,6 +81,7 @@ public sealed class FilterCostsViewModel : INotifyPropertyChanged
             var label = $"{name} {reference.Alias}".TrimEnd() + $" · #{reference.Id.Value}";
             var estimate = estimator.Estimate(table, dependency,
                 filters.SelectMany(c => c.Predicates).ToArray());
+            costs[reference.Id] = estimate;
             yield return new(label, filters.Length == 0 ? "No bound filters" :
                 string.Join(" AND ", filters.Select(f => $"({f.Sql})")), estimate);
         }

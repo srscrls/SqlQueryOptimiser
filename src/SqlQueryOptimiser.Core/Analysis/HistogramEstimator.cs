@@ -10,6 +10,9 @@ internal static class HistogramEstimator
 {
     private readonly record struct Position(double Below, double Equal);
 
+    internal static double? EqualityFrequency(IndexMetadata index, string literal) =>
+        Locate(index.Histogram.Where(h => h.High != null).ToArray(), literal)?.Equal;
+
     public static (long Rows, string Detail)? Estimate(IndexMetadata index, ColumnPredicate[] predicates, bool point)
     {
         var steps = index.Histogram.Where(s => s.High != null).ToArray();
