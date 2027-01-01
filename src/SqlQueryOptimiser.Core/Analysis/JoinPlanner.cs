@@ -1,6 +1,6 @@
 namespace SqlQueryOptimiser.Core.Analysis;
 
-public sealed record JoinStep(int Number, string Table, string Algorithm, string Index, string Access,
+public sealed record JoinStep(int Number, ReferenceId Reference, string Table, string Algorithm, string Index, string Access,
     double OutputRows, double Pages, double? LoopPages = null, double? HashPages = null, string? Condition = null);
 
 public sealed record JoinPlan(string Summary, IReadOnlyList<JoinStep> Steps)
@@ -11,7 +11,7 @@ public sealed record JoinPlan(string Summary, IReadOnlyList<JoinStep> Steps)
 /// <summary>Minimum logical reads for connected left-deep plans on a tree of equality joins.</summary>
 public static class JoinPlanner
 {
-    private sealed record Input(int Bit, string Label, double Rows, double Total, IndexCost Access);
+    private sealed record Input(int Bit, ReferenceId Reference, string Label, double Rows, double Total, IndexCost Access);
     private sealed record Edge(Input From, Input To, string Sql, double Selectivity, string Index,
         string Access, double ProbePages, bool Outer);
     private sealed record State(double Rows, double Pages, JoinStep[] Steps);
@@ -36,7 +36,7 @@ public static class JoinPlanner
                 cost.Paths.FirstOrDefault(p => p.Pages != null) is not { } access)
                 return new($"Missing row or page counts for {label}.", []);
             if (cost.OutputRows == null) fallback.Add(label);
-            inputs.Add(table.Id, new(1 << inputs.Count, label, cost.OutputRows ?? total, total, access));
+            inputs.Add(table.Id, new(1 << inputs.Count, table.Id, label, cost.OutputRows ?? total, total, access));
         }
 
         var edges = new List<Edge>();
@@ -61,7 +61,7 @@ public static class JoinPlanner
         {
             if (edges.Any(e => e.Outer && e.To == input)) continue;
             var pages = (double)input.Access.Pages!.Value;
-            states[input.Bit] = new(input.Rows, pages, [new(1, input.Label, "Start", input.Access.Index,
+            states[input.Bit] = new(input.Rows, pages, [new(1, input.Reference, input.Label, "Start", input.Access.Index,
                 Describe(input.Access), input.Rows, pages)]);
         }
 
@@ -81,7 +81,7 @@ public static class JoinPlanner
                 if (states[next] is { } prior && prior.Pages <= total) continue;
                 var output = current.Rows * edge.To.Rows * edge.Selectivity;
                 if (edge.Outer) output = Math.Max(current.Rows, output);
-                var step = new JoinStep(current.Steps.Length + 1, edge.To.Label,
+                var step = new JoinStep(current.Steps.Length + 1, edge.To.Reference, edge.To.Label,
                     useLoops ? "Nested loops" : "Hash join",
                     useLoops ? edge.Index : edge.To.Access.Index,
                     useLoops ? edge.Access : Describe(edge.To.Access), output, pages, loops, hash, edge.Sql);

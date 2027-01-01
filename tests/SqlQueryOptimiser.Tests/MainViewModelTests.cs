@@ -1,5 +1,6 @@
 using SqlQueryOptimiser.Core;
 using SqlQueryOptimiser.Core.Analysis;
+using SqlQueryOptimiser.Infrastructure;
 using SqlQueryOptimiser.ViewModels;
 
 namespace SqlQueryOptimiser.Tests;
@@ -332,6 +333,26 @@ public class MainViewModelTests
         }
         Assert.Empty(vm.ExpandedSql);
         Assert.Contains(nameof(vm.ExpandedSql), changes);
+    }
+
+    [Fact]
+    public async Task OptimisedPreviewFollowsPlanAndClearsWhenSqlChanges()
+    {
+        const string sql = "SELECT a.Notes,b.Notes FROM Orders a JOIN Buyers b ON a.Id=b.Id WHERE b.Id=3";
+        var parsed = new ScriptDomQueryParser().Parse(sql);
+        var expanded = await new ScriptDomQueryExpander(new AccessTabTests()).ExpandAsync(parsed.Query!);
+        services.Report = new(new ScriptDomDependencyAnalyser().Analyse(expanded), []);
+        var vm = new MainViewModel(services, services, services, new OptimisedSqlGenerator());
+        vm.Server = "server";
+        await vm.ConnectCommand.ExecuteAsync();
+        vm.Query = sql;
+        await vm.AnalyseCommand.ExecuteAsync();
+        Assert.Equal(sql, vm.Query);
+        Assert.Contains("LOOP JOIN", vm.OptimisedSql.Sql);
+        var rewritten = new ScriptDomQueryParser().Parse(vm.OptimisedSql.Sql);
+        Assert.Equal(["b", "a"], rewritten.Query!.References.Select(r => r.Alias));
+        vm.Query = "SELECT 1";
+        Assert.Empty(vm.OptimisedSql.Sql);
     }
 
     [Fact]

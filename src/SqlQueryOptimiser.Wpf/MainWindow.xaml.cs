@@ -15,7 +15,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         var browser = new SqlDatabaseBrowser();
         var service = new DependencyService(browser, new ScriptDomQueryParser(), new ScriptDomDependencyAnalyser());
-        viewModel = new MainViewModel(new QueryFileReader(), browser, service);
+        viewModel = new MainViewModel(new QueryFileReader(), browser, service, new OptimisedSqlGenerator());
         DataContext = viewModel;
         Closed += (_, _) => viewModel.Cancel();
     }

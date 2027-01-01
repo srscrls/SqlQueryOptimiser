@@ -570,6 +570,14 @@
                         </DataGrid>
                     </DockPanel>
                 </TabItem>
+                <TabItem Header="_Optimised SQL">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Margin="12,10" Foreground="#476273" TextWrapping="Wrap"
+                                   Text="{Binding OptimisedSql.Message}"/>
+                        <TextBox Style="{StaticResource Preview}" Text="{Binding OptimisedSql.Sql, Mode=OneWay}"
+                                 AutomationProperties.Name="Optimised SQL preview"/>
+                    </DockPanel>
+                </TabItem>
                 <TabItem Header="_Expanded SQL">
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Top" Margin="12,10" Foreground="#476273" TextWrapping="Wrap"

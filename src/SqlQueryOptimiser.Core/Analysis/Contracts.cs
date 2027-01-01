@@ -1,5 +1,12 @@
 namespace SqlQueryOptimiser.Core.Analysis;
 
+public sealed record SqlPreview(string Sql, string Message);
+
+public interface IOptimisedSqlGenerator
+{
+    SqlPreview Generate(ExpandedQuery query, JoinPlan plan);
+}
+
 public interface IQueryAnalyser
 {
     Task<AnalysisResult> AnalyseAsync(AnalysisRequest request, CancellationToken cancellationToken = default);

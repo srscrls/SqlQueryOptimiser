@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using SqlQueryOptimiser.Core;
+using SqlQueryOptimiser.Core.Analysis;
 
 namespace SqlQueryOptimiser.ViewModels;
 
@@ -9,14 +10,17 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private readonly IQueryFileReader files;
     private readonly IDatabaseBrowser browser;
     private readonly IDependencyService service;
+    private readonly IOptimisedSqlGenerator? generator;
     private CancellationTokenSource? operation;
     public AccessTabViewModel Filters { get; } = new();
     public FilterCostsViewModel FilterCosts { get; } = new();
     public AccessTabViewModel Joins { get; } = new();
     private ColumnRow[] allRows = [];
 
-    public MainViewModel(IQueryFileReader files, IDatabaseBrowser browser, IDependencyService service)
+    public MainViewModel(IQueryFileReader files, IDatabaseBrowser browser, IDependencyService service,
+        IOptimisedSqlGenerator? generator = null)
     {
+        this.generator = generator;
         this.files = files;
         this.browser = browser;
         this.service = service;
@@ -117,6 +121,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
         set { if (field == value) return; field = value; Changed(); FilterRows(); }
     } = "";
 
+    public SqlPreview OptimisedSql
+    {
+        get;
+        private set { field = value; Changed(); }
+    } = new("", "Analyse a query to generate SQL.");
+
     public string ExpandedSql
     {
         get;
@@ -169,6 +179,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         Joins.Load(report, joins: true);
         allRows = AnalysisRows.Create(report).ToArray();
         ExpandedSql = report.Analysis?.Query.ExpandedSql ?? "";
+        if (report.Analysis != null && generator != null)
+            OptimisedSql = generator.Generate(report.Analysis.Query, FilterCosts.Plan);
         FilterRows();
         Status = report.Analysis is not { } result ? "Check the SQL syntax." :
             $"{result.Dependencies.Count} table references   ·   {result.Dependencies.Sum(d => d.Columns.Count)} required columns   ·   {report.Diagnostics.Count} diagnostics";
@@ -190,6 +202,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         Status = status;
         Diagnostics = "";
         ExpandedSql = "";
+        OptimisedSql = new("", "Analyse a query to generate SQL.");
         Filters.Load(null, joins: false);
         FilterCosts.Load(null);
         Joins.Load(null, joins: true);
