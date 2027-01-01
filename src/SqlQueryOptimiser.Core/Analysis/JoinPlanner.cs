@@ -1,7 +1,10 @@
 namespace SqlQueryOptimiser.Core.Analysis;
 
 public sealed record JoinStep(int Number, ReferenceId Reference, string Table, string Algorithm, string Index, string Access,
-    double OutputRows, double Pages, double? LoopPages = null, double? HashPages = null, string? Condition = null);
+    double OutputRows, double Pages, double? LoopPages = null, double? HashPages = null, string? Condition = null)
+{
+    public IndexUnion? Union { get; init; }
+}
 
 public sealed record JoinPlan(string Summary, IReadOnlyList<JoinStep> Steps)
 {
@@ -19,8 +22,9 @@ public static class JoinPlanner
     public static JoinPlan Plan(DependencyAnalysis analysis, IReadOnlyDictionary<ReferenceId, FilterEstimate> costs)
     {
         var joins = analysis.Conditions.Where(c => c.Join != null).ToArray();
-        if (joins.Length == 0) return new("No bound joins.", []);
         var tables = analysis.Query.UnderlyingTables.ToArray();
+        if (joins.Length == 0 && (tables.Length != 1 || !analysis.Conditions.Any(c => c.Alternatives.Count > 0)))
+            return new("No bound joins.", []);
         if (tables.Length > 12) return new("Join search supports up to 12 table references.", []);
         if (joins.Any(j => j.Join != JoinKind.Inner) && tables.Length != 2)
             return new("Multiple joins with outer-join dependencies require the original grouping.", []);
@@ -62,7 +66,7 @@ public static class JoinPlanner
             if (edges.Any(e => e.Outer && e.To == input)) continue;
             var pages = (double)input.Access.Pages!.Value;
             states[input.Bit] = new(input.Rows, pages, [new(1, input.Reference, input.Label, "Start", input.Access.Index,
-                Describe(input.Access), input.Rows, pages)]);
+                Describe(input.Access), input.Rows, pages) { Union = input.Access.Union }]);
         }
 
         // The same joined subset has the same cardinality in every order under independence.
@@ -84,7 +88,10 @@ public static class JoinPlanner
                 var step = new JoinStep(current.Steps.Length + 1, edge.To.Reference, edge.To.Label,
                     useLoops ? "Nested loops" : "Hash join",
                     useLoops ? edge.Index : edge.To.Access.Index,
-                    useLoops ? edge.Access : Describe(edge.To.Access), output, pages, loops, hash, edge.Sql);
+                    useLoops ? edge.Access : Describe(edge.To.Access), output, pages, loops, hash, edge.Sql)
+                {
+                    Union = !useLoops || edge.Access == Describe(edge.To.Access) ? edge.To.Access.Union : null
+                };
                 states[next] = new(output, total, [.. current.Steps, step]);
             }
         }
@@ -168,5 +175,5 @@ public static class JoinPlanner
     }
 
     private static string Describe(IndexCost cost) =>
-        (cost.Seek ? "Seek" : "Scan") + (cost.Lookup ? " + lookup" : "");
+        (cost.Union != null ? "Index union" : cost.Seek ? "Seek" : "Scan") + (cost.Lookup ? " + lookup" : "");
 }

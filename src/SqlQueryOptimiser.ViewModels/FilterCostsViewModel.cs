@@ -6,8 +6,12 @@ namespace SqlQueryOptimiser.ViewModels;
 
 public sealed record CostRow(IndexCost Cost)
 {
-    public string Operation => (Cost.Seek ? "Seek" : "Scan") +
+    public string Operation => (Cost.Union != null ? "Index union" : Cost.Seek ? "Seek" : "Scan") +
         (!Cost.Lookup ? "" : Cost.Heap ? " + RID lookup" : " + Key lookup");
+    public string Breakdown => Cost.Union is { } union
+        ? string.Join(" + ", union.Branches.Select(b => $"{b.Index} ({b.RowsRead:N0} rows, {b.IndexPages:N0} pages)"))
+            + $" → {union.DistinctRows:N0} distinct rows"
+        : "";
 }
 
 public sealed record TableCostRow(string Table, string Filters, FilterEstimate Estimate)
@@ -69,7 +73,7 @@ public sealed class FilterCostsViewModel : INotifyPropertyChanged
         if (report?.Analysis is not { } analysis ||
             report.Diagnostics.Any(d => d.Severity != DiagnosticSeverity.Information)) yield break;
 
-        var estimator = new FilterCostEstimator(new IndexAnalyser());
+        var estimator = new IndexUnionEstimator(new FilterCostEstimator(new IndexAnalyser()));
         var dependencies = analysis.Dependencies.ToDictionary(d => d.Reference);
         var conditions = analysis.Conditions.Where(c => c.Join == null).ToLookup(c => c.Target);
         foreach (var reference in analysis.Query.UnderlyingTables)
@@ -79,8 +83,7 @@ public sealed class FilterCostsViewModel : INotifyPropertyChanged
             var filters = conditions[reference.Id].ToArray();
             var name = table.Name.Schema == null ? table.Name.Name : $"{table.Name.Schema}.{table.Name.Name}";
             var label = $"{name} {reference.Alias}".TrimEnd() + $" · #{reference.Id.Value}";
-            var estimate = estimator.Estimate(table, dependency,
-                filters.SelectMany(c => c.Predicates).ToArray());
+            var estimate = estimator.Estimate(table, dependency, filters);
             costs[reference.Id] = estimate;
             yield return new(label, filters.Length == 0 ? "No bound filters" :
                 string.Join(" AND ", filters.Select(f => $"({f.Sql})")), estimate);

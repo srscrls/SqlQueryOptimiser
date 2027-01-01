@@ -86,6 +86,23 @@ public sealed class AccessTabViewModel : INotifyPropertyChanged
                 .ThenBy(i => i.UsedBytes ?? long.MaxValue).ThenBy(i => i.Name).ToArray();
             var estimate = indexes.Where(i => i.ExpectedRows != null)
                 .OrderByDescending(i => i.Assessment?.UniquePoint).FirstOrDefault()?.ExpectedRows;
+            if (!uncertain && item.Alternatives.Count > 0)
+            {
+                var costs = new IndexUnionEstimator(new FilterCostEstimator(new IndexAnalyser()))
+                    .Estimate(table, dependency, [item]);
+                estimate = costs.OutputRows;
+                var unions = costs.Paths.Where(p => p.Union != null).Select(p =>
+                {
+                    var row = new CostRow(p);
+                    return new IndexRow(p.Index, "Index union", string.Join(", ", item.Predicates.Select(c => c.Column)),
+                        "", p.Lookup ? "No" : "Yes", "", "Enabled", "Yes", row.Breakdown, costs.TableRows, null)
+                    {
+                        State = row.Operation,
+                        Assessment = new(SeekPotential.Yes, row.Breakdown) { EstimatedRows = estimate }
+                    };
+                });
+                indexes = unions.Concat(indexes).OrderBy(i => i.Rank).ToArray();
+            }
             var source = item.Source is { } id ? $"{labels[id]} · {string.Join(", ", item.SourceColumns!)}" : null;
             yield return new(labels[item.Target], string.Join(", ", item.Predicates.Select(p => p.Column).Distinct()),
                 item.Sql, string.Join(", ", item.Predicates.Select(p => p.Detail).Distinct()), source,

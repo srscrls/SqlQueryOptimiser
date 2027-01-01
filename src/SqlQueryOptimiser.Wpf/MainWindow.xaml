@@ -484,7 +484,7 @@
                                            Margin="0,0,12,0" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
                             </DockPanel>
                             <TextBlock DockPanel.Dock="Bottom" Margin="12,5" Foreground="#346275" TextWrapping="Wrap"
-                                       Text="Assumes independent columns and equal cost per logical page visit. The lowest known total includes hidden scans. A dash means the estimate is unavailable."/>
+                                       Text="Assumes independent columns, equal page costs and in-memory duplicate removal for index unions. The lowest known total includes hidden scans. A dash means the estimate is unavailable."/>
                             <DataGrid ItemsSource="{Binding Paths}" CanUserSortColumns="False" FrozenColumnCount="1">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Index" Binding="{Binding Cost.Index, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
@@ -495,6 +495,7 @@
                                     <DataGridTextColumn Header="Lookup pages" Binding="{Binding Cost.LookupPages, StringFormat=N0, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
                                     <DataGridTextColumn Header="Rows read" Binding="{Binding Cost.RowsRead, StringFormat=N0, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
                                     <DataGridTextColumn Header="Lookups" Binding="{Binding Cost.LookupRows, StringFormat=N0, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
+                                    <DataGridTextColumn Header="Union branches" Binding="{Binding Breakdown}" Width="Auto"/>
                                 </DataGrid.Columns>
                             </DataGrid>
                         </DockPanel>

@@ -25,6 +25,12 @@ internal sealed class AccessConditions
                 .Take(term.LastTokenIndex - term.FirstTokenIndex + 1).Select(t => t.Text));
             var facts = new List<(ReferenceId Id, ColumnPredicate Fact)>();
             new PredicateReader(resolve, (id, fact) => facts.Add((id, fact))).Read(term);
+            if (join == null && term is BooleanBinaryExpression { BinaryExpressionType: BooleanBinaryExpressionType.Or } orTerm
+                && TryUnion(orTerm, resolve, sql) is { } union)
+            {
+                items.Add(union);
+                continue;
+            }
             if (term is BooleanComparisonExpression comparison && facts.Count == 2 &&
                 facts[0].Id != facts[1].Id && Direct(comparison.FirstExpression) is { } a &&
                 Direct(comparison.SecondExpression) is { } b)
@@ -73,7 +79,40 @@ internal sealed class AccessConditions
         };
     }
 
-    private static IEnumerable<BooleanExpression> Terms(BooleanExpression? value) => value switch
+    private static AccessCondition? TryUnion(BooleanBinaryExpression expression,
+        Func<ColumnReferenceExpression, BoundColumn?> resolve, string sql)
+    {
+        ReferenceId? target = null;
+        var alternatives = new List<IReadOnlyList<ColumnPredicate>>();
+        var columns = new HashSet<string>();
+        foreach (var branch in Branches(expression))
+        {
+            if (branch is BooleanBinaryExpression) return null;
+            var facts = new List<(ReferenceId Id, ColumnPredicate Predicate)>();
+            new PredicateReader(resolve, (id, predicate) => facts.Add((id, predicate))).Read(branch);
+            if (facts.Count == 0) return null;
+            target ??= facts[0].Id;
+            var column = facts[0].Predicate.Column;
+            if (!columns.Add(column) || facts.Any(f => f.Id != target || f.Predicate.Column != column ||
+                f.Predicate.Kind is not (PredicateKind.Equality or PredicateKind.InList or PredicateKind.Range)))
+                return null;
+            alternatives.Add(facts.Select(f => f.Predicate).ToArray());
+        }
+        // Keep the disjunction out of the ordinary AND-based seek analysis.
+        return new(sql, target!.Value, columns.Select(c =>
+            new ColumnPredicate(c, PredicateKind.Unknown, "OR · index union candidate")).ToArray())
+            { Alternatives = alternatives };
+    }
+
+    internal static IEnumerable<BooleanExpression> Branches(BooleanExpression value) => value switch
+    {
+        BooleanParenthesisExpression group => Branches(group.Expression),
+        BooleanBinaryExpression { BinaryExpressionType: BooleanBinaryExpressionType.Or } either =>
+            Branches(either.FirstExpression).Concat(Branches(either.SecondExpression)),
+        _ => [value]
+    };
+
+    internal static IEnumerable<BooleanExpression> Terms(BooleanExpression? value) => value switch
     {
         null => [],
         BooleanParenthesisExpression group => Terms(group.Expression),

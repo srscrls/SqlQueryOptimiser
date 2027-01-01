@@ -91,6 +91,12 @@ The index grid estimates whether a predicate can supply search bounds on a rowst
 
 These are syntactic estimates. Implicit type conversions, collation, computed columns, parameter values and SQL Server rewrites can change the actual access path. Simple aliases pass through to their source columns. Complex expressions and outer joins may remain unknown.
 
+## Index unions for OR filters
+
+For a filter such as `WHERE a.CompanyRef = 103 OR a.AccountRef = 79`, **Filter costs** compares the sum of independent index seeks with scans and other available paths. The **Union branches** column shows each seek's rows and pages. The estimate assumes independent conditions, so two branches matching 10% each return an estimated 19% after overlap. Lookup costs apply once per distinct qualifying key. Duplicate removal is assumed to fit in memory. CPU, sort spills and hash spills are outside the page model.
+
+This comparison supports one OR group per table occurrence with separately estimable branches on distinct columns. Each branch needs an eligible seek and page statistics. Same-column equality lists use multiple probes on one index. The explicit UNION preview requires a unique clustered key and a supported single-table or inner-join query. It carries the row key through duplicate removal, preserving different rows with identical projected values. If needed it joins the distinct keys back to the clustered index before returning the requested columns.
+
 ## Index rows and storage
 
 Approx. rows and Used size sum SQL Server partition statistics by index before joining key and included columns. Filtered indexes have their own counts. Both columns sort numerically. Counts are metadata estimates, unsuitable for enforcing hard table limits.

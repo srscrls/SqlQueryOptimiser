@@ -61,6 +61,7 @@ public enum JoinKind { Inner, Left, Right }
 public sealed record AccessCondition(string Sql, ReferenceId Target, IReadOnlyList<ColumnPredicate> Predicates,
     JoinKind? Join = null, ReferenceId? Source = null, IReadOnlyList<string>? SourceColumns = null)
 {
+    public IReadOnlyList<IReadOnlyList<ColumnPredicate>> Alternatives { get; init; } = [];
     public IReadOnlyDictionary<string, SeekAssessment> Seeks { get; init; } =
         new Dictionary<string, SeekAssessment>();
 }

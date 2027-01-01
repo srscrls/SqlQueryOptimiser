@@ -4,6 +4,7 @@ public sealed record IndexCost(string Index, bool Seek, bool Lookup, bool Heap,
     long? RowsRead, long? LookupRows, long? IndexPages, decimal? LookupPages)
 {
     public int? Probes { get; init; }
+    public IndexUnion? Union { get; init; }
     public decimal? Pages => IndexPages + LookupPages;
 }
 
@@ -13,7 +14,7 @@ public sealed record FilterEstimate(long? TableRows, long? OutputRows, IReadOnly
 public sealed class FilterCostEstimator(IIndexAnalyser analyser)
 {
     public FilterEstimate Estimate(ObjectMetadata table, ObjectDependency dependency,
-        IReadOnlyList<ColumnPredicate> filters)
+        IReadOnlyList<ColumnPredicate> filters, IReadOnlySet<string>? orColumns = null, long? orRows = null)
     {
         var indexes = table.Indexes.Where(i => !i.IsDisabled && i.FilterPredicate == null &&
             i.TypeDescription is "CLUSTERED" or "NONCLUSTERED" && i.OrderedKeys.Count > 0).ToArray();
@@ -36,13 +37,17 @@ public sealed class FilterCostEstimator(IIndexAnalyser analyser)
         long? Rows(IEnumerable<string> columns)
         {
             var keys = columns.ToHashSet();
+            var combined = orColumns != null && orColumns.IsSubsetOf(keys) ? orRows : null;
+            // A partial OR cannot discard any rows before a lookup supplies the missing columns.
+            if (orColumns != null) keys.ExceptWith(orColumns);
+            if (combined == 0) return 0;
             if (count == 0 || keys.Any(k => estimates[k] == 0)) return 0;
-            if (keys.Count == 0) return count;
+            if (keys.Count == 0) return combined ?? count;
             if (indexes.Any(i => i.IsUnique && i.OrderedKeys.All(k => keys.Contains(k.Column) &&
                 groups[k.Column] is [{ Kind: PredicateKind.Equality }]))) return 1;
-            if (keys.Count == 1) return estimates[keys.Single()];
+            if (keys.Count == 1 && combined == null) return estimates[keys.Single()];
             if (count is not > 0) return null;
-            decimal result = count.Value;
+            decimal result = combined ?? count.Value;
             foreach (var key in keys)
             {
                 if (estimates[key] is not long rows) return null;

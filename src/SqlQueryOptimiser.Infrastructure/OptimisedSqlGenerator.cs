@@ -42,12 +42,22 @@ public sealed class OptimisedSqlGenerator : IOptimisedSqlGenerator
         if (select.OptimizerHints.Any(h => h.HintKind is OptimizerHintKind.TableHints or OptimizerHintKind.UsePlan))
             return Skip("Remove OPTION TABLE HINT or USE PLAN before generating a preview.");
 
+        var inputs = ordered.Cast<TableReference>().ToArray();
         foreach (var step in plan.Steps)
         {
+            if (step.Union is { } union)
+            {
+                if (outer || union.Keys.Count == 0)
+                    return Skip("An explicit index union needs a unique clustered key and a query without outer joins.");
+                var replacement = UnionSource.Build(body, tables[step.Reference], union);
+                if (replacement == null) return Skip("Cannot safely isolate the OR branches in this query.");
+                inputs[Array.IndexOf(order, step.Reference)] = replacement;
+                continue;
+            }
             if (!query.ResolvedObjects[step.Reference].Indexes.Any(i => i.Name == step.Index && !i.IsDisabled &&
                     i.FilterPredicate == null && i.TypeDescription is "CLUSTERED" or "NONCLUSTERED"))
                 return Skip($"Index {step.Index} is unavailable on {step.Table}.");
-            ApplyAccess(tables[step.Reference], step);
+            ApplyAccess(tables[step.Reference], step.Index, step.Access.StartsWith("Seek", StringComparison.Ordinal));
         }
 
         var conditions = joins.Select(j => j.SearchCondition).ToArray();
@@ -57,7 +67,7 @@ public sealed class OptimisedSqlGenerator : IOptimisedSqlGenerator
         if ((reordered || regrouped) && !outer && !ArrangeConditions(ordered, joins, conditions))
             return Skip("Cannot place every ON predicate safely. Qualify join columns with table aliases.");
 
-        TableReference tree = ordered[0];
+        TableReference tree = inputs[0];
         for (var i = 1; i < ordered.Length; i++)
         {
             var hint = plan.Steps[i].Algorithm switch
@@ -69,7 +79,7 @@ public sealed class OptimisedSqlGenerator : IOptimisedSqlGenerator
             if (hint == JoinHint.None) return Skip("Unsupported join algorithm.");
             tree = new QualifiedJoin
             {
-                FirstTableReference = tree, SecondTableReference = ordered[i],
+                FirstTableReference = tree, SecondTableReference = inputs[i],
                 QualifiedJoinType = outer ? QualifiedJoinType.LeftOuter : QualifiedJoinType.Inner,
                 JoinHint = hint, SearchCondition = conditions[i - 1]
             };
@@ -133,7 +143,7 @@ public sealed class OptimisedSqlGenerator : IOptimisedSqlGenerator
         }
     }
 
-    private static void ApplyAccess(NamedTableReference table, JoinStep step)
+    internal static void ApplyAccess(NamedTableReference table, string indexName, bool seek)
     {
         foreach (var hint in table.TableHints.Where(h => h.HintKind is TableHintKind.Index
             or TableHintKind.ForceScan or TableHintKind.ForceSeek).ToArray())
@@ -141,10 +151,10 @@ public sealed class OptimisedSqlGenerator : IOptimisedSqlGenerator
         var index = new IndexTableHint { HintKind = TableHintKind.Index };
         index.IndexValues.Add(new IdentifierOrValueExpression
         {
-            Identifier = new Identifier { Value = step.Index, QuoteType = QuoteType.SquareBracket }
+            Identifier = new Identifier { Value = indexName, QuoteType = QuoteType.SquareBracket }
         });
         table.TableHints.Add(index);
-        table.TableHints.Add(new TableHint { HintKind = step.Access.StartsWith("Seek", StringComparison.Ordinal)
+        table.TableHints.Add(new TableHint { HintKind = seek
             ? TableHintKind.ForceSeek : TableHintKind.ForceScan });
     }
 
