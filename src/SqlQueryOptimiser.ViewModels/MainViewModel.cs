@@ -11,6 +11,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private readonly IDatabaseBrowser browser;
     private readonly IDependencyService service;
     private readonly IOptimisedSqlGenerator? generator;
+    private readonly IQueryComparisonService? comparisonService;
+    private IReadOnlyDictionary<string, double>? estimates;
     private CancellationTokenSource? operation;
     public AccessTabViewModel Filters { get; } = new();
     public FilterCostsViewModel FilterCosts { get; } = new();
@@ -18,8 +20,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private ColumnRow[] allRows = [];
 
     public MainViewModel(IQueryFileReader files, IDatabaseBrowser browser, IDependencyService service,
-        IOptimisedSqlGenerator? generator = null)
+        IOptimisedSqlGenerator? generator = null, IQueryComparisonService? comparisonService = null)
     {
+        this.comparisonService = comparisonService;
         this.generator = generator;
         this.files = files;
         this.browser = browser;
@@ -28,11 +31,19 @@ public sealed class MainViewModel : INotifyPropertyChanged
         AnalyseCommand = new(() => RunAsync(AnalyseAsync), () => IsIdle && Database != null &&
             Databases.Contains(Database) && !string.IsNullOrWhiteSpace(Query));
         CancelCommand = new(() => { Cancel(); return Task.CompletedTask; }, () => !IsIdle);
+        CompareCommand = new(() => RunAsync(CompareAsync), () => IsIdle && comparisonService != null &&
+            Database != null && estimates != null && !string.IsNullOrWhiteSpace(OptimisedSql.Sql));
     }
 
     public AsyncCommand ConnectCommand { get; }
     public AsyncCommand AnalyseCommand { get; }
     public AsyncCommand CancelCommand { get; }
+    public AsyncCommand CompareCommand { get; }
+    public ComparisonResults? Comparison
+    {
+        get;
+        private set { field = value; Changed(); }
+    }
     public bool IsIdle => operation == null;
     public bool IsBusy => !IsIdle;
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -180,10 +191,27 @@ public sealed class MainViewModel : INotifyPropertyChanged
         allRows = AnalysisRows.Create(report).ToArray();
         ExpandedSql = report.Analysis?.Query.ExpandedSql ?? "";
         if (report.Analysis != null && generator != null)
+        {
             OptimisedSql = generator.Generate(report.Analysis.Query, FilterCosts.Plan);
+            if (OptimisedSql.Sql.Length > 0 && FilterCosts.Plan.Steps.Count > 0)
+                estimates = ComparisonResults.Estimates(report.Analysis.Query, FilterCosts.Plan);
+        }
         FilterRows();
         Status = report.Analysis is not { } result ? "Check the SQL syntax." :
             $"{result.Dependencies.Count} table references   ·   {result.Dependencies.Sum(d => d.Columns.Count)} required columns   ·   {report.Diagnostics.Count} diagnostics";
+    }
+
+    private async Task CompareAsync(CancellationToken token)
+    {
+        Comparison = null;
+        Diagnostics = "";
+        Status = "Running original and optimised SQL…";
+        var snapshot = estimates!;
+        var result = await comparisonService!.CompareAsync(Connection, Database!, Query, OptimisedSql.Sql, token);
+        token.ThrowIfCancellationRequested();
+        if (snapshot != estimates) return;
+        Comparison = new(result, snapshot);
+        Status = "Comparison complete.";
     }
 
     private async Task RunAsync(Func<CancellationToken, Task> action)
@@ -199,6 +227,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     private void Reset(string status)
     {
+        estimates = null;
+        Comparison = null;
         Status = status;
         Diagnostics = "";
         ExpandedSql = "";
@@ -229,6 +259,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         Changed(nameof(IsBusy));
         ConnectCommand.Refresh();
         AnalyseCommand.Refresh();
+        CompareCommand.Refresh();
         CancelCommand.Refresh();
     }
 

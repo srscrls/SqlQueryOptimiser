@@ -336,6 +336,41 @@ public class MainViewModelTests
     }
 
     [Fact]
+    public async Task ComparisonRunsOnlyOnRequestAndResetsAfterEditing()
+    {
+        const string sql = "SELECT a.Notes,b.Notes FROM Orders a JOIN Orders b ON a.Id=b.Id WHERE b.Id=3";
+        var parsed = new ScriptDomQueryParser().Parse(sql);
+        var expanded = await new ScriptDomQueryExpander(new AccessTabTests()).ExpandAsync(parsed.Query!);
+        services.Report = new(new ScriptDomDependencyAnalyser().Analyse(expanded), []);
+        var vm = new MainViewModel(services, services, services, new OptimisedSqlGenerator(), services);
+        vm.Server = "server";
+        await vm.ConnectCommand.ExecuteAsync();
+        vm.Query = sql;
+        Assert.False(vm.CompareCommand.CanExecute(null));
+        await vm.AnalyseCommand.ExecuteAsync();
+        Assert.Null(services.Compared);
+        Assert.True(vm.CompareCommand.CanExecute(null));
+        await vm.CompareCommand.ExecuteAsync();
+        Assert.Equal(("Sales", sql, vm.OptimisedSql.Sql), services.Compared!.Value);
+        Assert.Equal(2, vm.Comparison!.Reads.Count);
+        Assert.Equal(vm.FilterCosts.Plan.Pages, vm.Comparison.Reads[1].Estimated);
+        services.Wait = true;
+        var pending = vm.CompareCommand.ExecuteAsync();
+        Assert.Null(vm.Comparison);
+        Assert.False(vm.CompareCommand.CanExecute(null));
+        Assert.False(vm.AnalyseCommand.CanExecute(null));
+        vm.Cancel();
+        await pending;
+        Assert.Equal("Cancelled.", vm.Status);
+        Assert.True(vm.CompareCommand.CanExecute(null));
+        services.Wait = false;
+        await vm.CompareCommand.ExecuteAsync();
+        vm.Query = "SELECT 1";
+        Assert.False(vm.CompareCommand.CanExecute(null));
+        Assert.Null(vm.Comparison);
+    }
+
+    [Fact]
     public async Task OptimisedPreviewFollowsPlanAndClearsWhenSqlChanges()
     {
         const string sql = "SELECT a.Notes,b.Notes FROM Orders a JOIN Buyers b ON a.Id=b.Id WHERE b.Id=3";
@@ -365,8 +400,17 @@ public class MainViewModelTests
         Assert.Equal("SELECT 1", vm.ExpandedSql);
     }
 
-    private sealed class Services : IQueryFileReader, IDatabaseBrowser, IDependencyService
+    private sealed class Services : IQueryFileReader, IDatabaseBrowser, IDependencyService, IQueryComparisonService
     {
+        public (string Database, string Original, string Optimised)? Compared { get; private set; }
+        public async Task<QueryComparison> CompareAsync(ServerConnection server, string database, string original,
+            string optimised, CancellationToken token)
+        {
+            Compared = (database, original, optimised);
+            if (Wait) await Task.Delay(Timeout.Infinite, token);
+            var sample = new QueryMeasurement(1, 0, 1, new Dictionary<string, long> { ["Orders"] = 4 });
+            return new(sample, sample);
+        }
         public ServerConnection? Discovery { get; private set; }
         public ServerConnection? AnalysisServer { get; private set; }
         public bool FailConnection { get; set; }

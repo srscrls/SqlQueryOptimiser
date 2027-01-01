@@ -30,6 +30,21 @@ public class OptimisedSqlGeneratorTests
     }
 
     [Fact]
+    public void KeepsEachJoinWithItsTableHintsAndConditionOnOneLine()
+    {
+        var (query, plan) = Fixture("""
+            SELECT a.Id FROM A a
+            JOIN B b ON a.Id=b.Id AND a.Kind=b.Kind AND b.Label='two  spaces'
+            JOIN C c ON b.Id=c.Id
+            WHERE a.Id=1
+            """, 1, 2, 3);
+        var result = new OptimisedSqlGenerator().Generate(query, plan);
+        var lines = result.Sql.Split('\n').Select(line => line.Trim()).ToArray();
+        Assert.Contains("INNER LOOP JOIN B AS b WITH (INDEX ([IX ]] 2]), FORCESEEK) ON a.Id = b.Id AND a.Kind = b.Kind AND b.Label = 'two  spaces'", lines);
+        Assert.Contains("INNER HASH JOIN C AS c WITH (INDEX ([IX ]] 3]), FORCESCAN) ON b.Id = c.Id", lines);
+    }
+
+    [Fact]
     public void ReordersThreeTablesAndPreservesEveryConjunct()
     {
         var output = Generate("""

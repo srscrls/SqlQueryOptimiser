@@ -1,6 +1,12 @@
 # SQL Query Optimiser
 
-A Windows desktop application for inspecting SQL Server column dependencies and existing indexes. The editor never executes the supplied SQL. Edits are in memory only.
+A Windows desktop application for inspecting SQL Server column dependencies and existing indexes. Analyse uses metadata only. The Comparison tab can explicitly run the original and optimised queries. Edits are in memory only.
+
+## Comparing queries
+
+After analysis, review **Optimised SQL**. In **Comparison**, choose **Run both queries** to execute both SELECT statements against the selected database under your Windows identity. Only use SQL you trust. The button stays disabled until a plan and SQL preview exist. Cancel stops the current comparison. Each command has a 120-second timeout.
+
+The original runs first on the same connection. The second run may benefit from caching. No caches are cleared. The app consumes the results and compares row counts without storing or checking the values. English SQL Server STATISTICS IO and TIME messages supply logical reads (including LOB reads), CPU and elapsed time, excluding compilation. The comparison groups repeated table names and includes internal worktables in actual totals. Estimate error is optimised reads minus the recommended plan's estimated logical page visits.
 
 ## Getting started
 

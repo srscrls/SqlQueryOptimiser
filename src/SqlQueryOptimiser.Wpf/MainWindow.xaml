@@ -243,7 +243,7 @@
         </Grid>
         <Border DockPanel.Dock="Bottom" Background="#DFEAF0" Padding="18,7">
             <DockPanel>
-                <TextBlock DockPanel.Dock="Right" Foreground="#476273" Text="Metadata only  ·  Editor SQL is never executed"/>
+                <TextBlock DockPanel.Dock="Right" Foreground="#476273" Text="Analyse reads metadata  ·  Comparison runs both queries"/>
                 <TextBlock Text="{Binding Status}" TextTrimming="CharacterEllipsis"/>
             </DockPanel>
         </Border>
@@ -576,6 +576,54 @@
                                    Text="{Binding OptimisedSql.Message}"/>
                         <TextBox Style="{StaticResource Preview}" Text="{Binding OptimisedSql.Sql, Mode=OneWay}"
                                  AutomationProperties.Name="Optimised SQL preview"/>
+                    </DockPanel>
+                </TabItem>
+                <TabItem Header="Co_mparison">
+                    <DockPanel Background="White">
+                        <DockPanel DockPanel.Dock="Top" Margin="12,8">
+                            <Button DockPanel.Dock="Left" Content="Run both queries" Command="{Binding CompareCommand}"
+                                    Margin="0,0,14,0" ToolTip="Execute the original SELECT followed by the optimised SELECT on the selected database"/>
+                            <TextBlock VerticalAlignment="Center" Foreground="#346275" TextWrapping="Wrap"
+                                       Text="Analyse first. Runs each SELECT once, original first, without clearing the cache. The second query may benefit from cached data."/>
+                        </DockPanel>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel>
+                            <DataGrid ItemsSource="{Binding Comparison.Metrics}" CanUserSortColumns="False" FrozenColumnCount="1">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Metric" Width="1.5*" MinWidth="170"
+                                                        Binding="{Binding Metric}"/>
+                                    <DataGridTextColumn Header="Original" Width="*" MinWidth="120"
+                                                        Binding="{Binding Original, StringFormat=N0, TargetNullValue=—}" ElementStyle="{StaticResource Metric}"/>
+                                    <DataGridTextColumn Header="Optimised" Width="*" MinWidth="120"
+                                                        Binding="{Binding Optimised, StringFormat=N0, TargetNullValue=—}" ElementStyle="{StaticResource Metric}"/>
+                                    <DataGridTextColumn Header="Difference" Width="*" MinWidth="120"
+                                                        Binding="{Binding Difference, StringFormat=N0, TargetNullValue=—}" ElementStyle="{StaticResource Metric}"/>
+                                    <DataGridTextColumn Header="Change" Width="*" MinWidth="120"
+                                                        Binding="{Binding Change, StringFormat=P1, TargetNullValue=—}" ElementStyle="{StaticResource Metric}"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                                <TextBlock Text="{Binding Comparison.Message}" Foreground="#78500F" FontWeight="SemiBold" Margin="12,6" TextWrapping="Wrap"/>
+                                <TextBlock Text="Logical reads by table · actual vs optimised plan" Margin="12,6" FontWeight="SemiBold"/>
+                            <DataGrid ItemsSource="{Binding Comparison.Reads}" CanUserSortColumns="False" FrozenColumnCount="1">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Table" Width="1.5*" MinWidth="170"
+                                                        Binding="{Binding Table}"/>
+                                    <DataGridTextColumn Header="Original" Width="*" MinWidth="120"
+                                                        Binding="{Binding Original, StringFormat=N0, TargetNullValue=—}" ElementStyle="{StaticResource Metric}"/>
+                                    <DataGridTextColumn Header="Optimised" Width="*" MinWidth="120"
+                                                        Binding="{Binding Optimised, StringFormat=N0, TargetNullValue=—}" ElementStyle="{StaticResource Metric}"/>
+                                    <DataGridTextColumn Header="Est. pages" Width="*" MinWidth="120"
+                                                        Binding="{Binding Estimated, StringFormat=N2, TargetNullValue=—}" ElementStyle="{StaticResource Metric}"/>
+                                    <DataGridTextColumn Header="Actual − est." Width="*" MinWidth="120"
+                                                        Binding="{Binding Error, StringFormat=N2, TargetNullValue=—}" ElementStyle="{StaticResource Metric}"/>
+                                    <DataGridTextColumn Header="Error" Width="*" MinWidth="120"
+                                                        Binding="{Binding RelativeError, StringFormat=P1, TargetNullValue=—}" ElementStyle="{StaticResource Metric}"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                                <TextBlock Margin="12,8" Foreground="#346275" TextWrapping="Wrap"
+                                           Text="Change is relative to the original. Estimate error uses optimised reads. Counts include LOB and internal worktable reads, grouped by table name. Server timings exclude compilation."/>
+                            </StackPanel>
+                        </ScrollViewer>
                     </DockPanel>
                 </TabItem>
                 <TabItem Header="_Expanded SQL">

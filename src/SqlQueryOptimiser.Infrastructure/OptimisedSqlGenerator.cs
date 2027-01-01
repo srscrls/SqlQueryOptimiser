@@ -79,12 +79,39 @@ public sealed class OptimisedSqlGenerator : IOptimisedSqlGenerator
             or OptimizerHintKind.HashJoin or OptimizerHintKind.MergeJoin or OptimizerHintKind.ForceOrder).ToArray())
             select.OptimizerHints.Remove(hint);
         select.OptimizerHints.Add(new OptimizerHint { HintKind = OptimizerHintKind.ForceOrder });
-        new Sql170ScriptGenerator().GenerateScript(select, out var sql);
+        var options = new SqlScriptGeneratorOptions
+        {
+            NewLineBeforeJoinClause = true,
+            NewLineAfterJoinKeyword = false,
+            NewLineBeforeOnClause = false
+        };
+        new Sql170ScriptGenerator(options).GenerateScript(select, out var sql);
         using var check = new StringReader(sql);
-        parser.Parse(check, out var syntax);
-        return syntax.Count == 0
-            ? new(sql, "Read-only candidate. Existing access and join hints are replaced. Verify the execution plan before use.")
-            : Skip($"Generated SQL failed syntax validation. {syntax[0].Message}");
+        var generated = parser.Parse(check, out var syntax);
+        if (syntax.Count != 0) return Skip($"Generated SQL failed syntax validation. {syntax[0].Message}");
+        var edits = new List<SqlEdit>();
+        generated.Accept(new CompactConditions(edits));
+        return new(SqlEdit.Apply(sql, edits),
+            "Read-only candidate. Existing access and join hints are replaced. Verify the execution plan before use.");
+    }
+
+    // ScriptDom still wraps AND/OR inside ON. Only change whitespace tokens, never literal or identifier text.
+    private sealed class CompactConditions(List<SqlEdit> edits) : TSqlFragmentVisitor
+    {
+        public override void Visit(QualifiedJoin node)
+        {
+            var condition = node.SearchCondition;
+            for (int i = condition.FirstTokenIndex; i <= condition.LastTokenIndex; i++)
+            {
+                var token = condition.ScriptTokenStream[i];
+                if (token.TokenType != TSqlTokenType.WhiteSpace) continue;
+                while (i < condition.LastTokenIndex && condition.ScriptTokenStream[i + 1].TokenType == TSqlTokenType.WhiteSpace)
+                    i++;
+                var last = condition.ScriptTokenStream[i];
+                var length = last.Offset + last.Text.Length - token.Offset;
+                if (length > 1) edits.Add(new(token.Offset, length, " "));
+            }
+        }
     }
 
     private static bool Collect(TableReference node, List<NamedTableReference> sources, List<QualifiedJoin> joins)
