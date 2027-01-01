@@ -75,8 +75,12 @@ public class FilterCostTests
         Assert.Equal(100L, seek.RowsRead);
         Assert.Equal(100L, seek.LookupRows);
         Assert.Equal(306m, seek.Pages);
-        Assert.Equal("PK", result.Paths[0].Index);
-        Assert.Equal(100m, result.Paths[0].Pages);
+        var intersection = result.Paths[0];
+        Assert.Equal("A ∩ B", intersection.Index);
+        Assert.Equal(17L, intersection.IndexPages);
+        Assert.Equal(20L, intersection.LookupRows);
+        Assert.Equal(77m, intersection.Pages);
+        Assert.Equal(100m, result.Paths.Single(p => p.Index == "PK").Pages);
     }
 
     [Fact]

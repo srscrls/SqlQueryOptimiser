@@ -4,6 +4,8 @@ public sealed record JoinStep(int Number, ReferenceId Reference, string Table, s
     double OutputRows, double Pages, double? LoopPages = null, double? HashPages = null, string? Condition = null)
 {
     public IndexUnion? Union { get; init; }
+    public IndexIntersection? Intersection { get; init; }
+    public IReadOnlyList<IndexCost> Branches => Intersection?.Branches ?? Union?.Branches ?? [];
 }
 
 public sealed record JoinPlan(string Summary, IReadOnlyList<JoinStep> Steps)
@@ -23,7 +25,8 @@ public static class JoinPlanner
     {
         var joins = analysis.Conditions.Where(c => c.Join != null).ToArray();
         var tables = analysis.Query.UnderlyingTables.ToArray();
-        if (joins.Length == 0 && (tables.Length != 1 || !analysis.Conditions.Any(c => c.Alternatives.Count > 0)))
+        if (joins.Length == 0 && (tables.Length != 1 || !(analysis.Conditions.Any(c => c.Alternatives.Count > 0)
+            || costs.Values.Any(c => c.HasSeekPair))))
             return new("No bound joins.", []);
         if (tables.Length > 12) return new("Join search supports up to 12 table references.", []);
         if (joins.Any(j => j.Join != JoinKind.Inner) && tables.Length != 2)
@@ -66,7 +69,8 @@ public static class JoinPlanner
             if (edges.Any(e => e.Outer && e.To == input)) continue;
             var pages = (double)input.Access.Pages!.Value;
             states[input.Bit] = new(input.Rows, pages, [new(1, input.Reference, input.Label, "Start", input.Access.Index,
-                Describe(input.Access), input.Rows, pages) { Union = input.Access.Union }]);
+                Describe(input.Access), input.Rows, pages)
+                { Union = input.Access.Union, Intersection = input.Access.Intersection }]);
         }
 
         // The same joined subset has the same cardinality in every order under independence.
@@ -85,12 +89,13 @@ public static class JoinPlanner
                 if (states[next] is { } prior && prior.Pages <= total) continue;
                 var output = current.Rows * edge.To.Rows * edge.Selectivity;
                 if (edge.Outer) output = Math.Max(current.Rows, output);
+                var filterPath = !useLoops || edge.Access == Describe(edge.To.Access) ? edge.To.Access : null;
                 var step = new JoinStep(current.Steps.Length + 1, edge.To.Reference, edge.To.Label,
                     useLoops ? "Nested loops" : "Hash join",
                     useLoops ? edge.Index : edge.To.Access.Index,
                     useLoops ? edge.Access : Describe(edge.To.Access), output, pages, loops, hash, edge.Sql)
                 {
-                    Union = !useLoops || edge.Access == Describe(edge.To.Access) ? edge.To.Access.Union : null
+                    Union = filterPath?.Union, Intersection = filterPath?.Intersection
                 };
                 states[next] = new(output, total, [.. current.Steps, step]);
             }
@@ -166,14 +171,12 @@ public static class JoinPlanner
                 HistogramEstimator.EqualityFrequency(index, value) is double matches)
                 rows = index.IsUnique && index.OrderedKeys.Count == 1 ? Math.Min(1, matches) : matches;
             var lookup = !dependency.CandidateIndexes.Contains(index.Name);
-            if (lookup && clustered != null && clustered.Depth is not > 0) continue;
-            var leaves = Math.Max(1, Math.Ceiling(rows * index.LeafPages.Value / target.Total));
-            var pages = index.Depth.Value - 1 + leaves + (lookup ? rows * (clustered?.Depth ?? 1) : 0);
+            if (JoinEstimator.SeekPages(index, target.Total, rows, lookup, clustered) is not double pages) continue;
             if (pages < best.Item3) best = (index.Name, lookup ? "Seek + lookup" : "Seek", pages);
         }
         return best;
     }
 
     private static string Describe(IndexCost cost) =>
-        (cost.Union != null ? "Index union" : cost.Seek ? "Seek" : "Scan") + (cost.Lookup ? " + lookup" : "");
+        cost.Access + (cost.Lookup ? " + lookup" : "");
 }

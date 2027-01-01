@@ -82,19 +82,24 @@ public sealed class AccessTabViewModel : INotifyPropertyChanged
         {
             var table = query.ResolvedObjects[item.Target];
             var dependency = dependencies[item.Target] with { Seeks = item.Seeks };
-            var indexes = table.Indexes
-                .Select(i => AnalysisRows.Describe(table, i, dependency, uncertain) with
-                {
-                    ProbeRows = joins && !uncertain ? JoinEstimator.RowsRead(i, item) : null
-                })
-                .OrderBy(i => i.Rank).ThenBy(i => i.LeafPages ?? long.MaxValue)
-                .ThenBy(i => i.UsedBytes ?? long.MaxValue).ThenBy(i => i.Name).ToArray();
+            var costs = joins || uncertain ? null : new IndexUnionEstimator(new FilterCostEstimator(new IndexAnalyser()))
+                .Estimate(table, dependency, [item]);
+            var seeks = costs?.Paths.Where(p => p.Seek && p.Branches.Count == 0)
+                .ToDictionary(p => p.Index, p => (double?)p.Pages);
+            var clustered = table.Indexes.FirstOrDefault(i => i.TypeDescription == "CLUSTERED" && !i.IsDisabled);
+            var indexes = table.Indexes.Select(i =>
+            {
+                var row = AnalysisRows.Describe(table, i, dependency, uncertain);
+                var rows = joins && !uncertain ? JoinEstimator.RowsRead(i, item) : null;
+                var pages = joins
+                    ? JoinEstimator.SeekPages(i, table.ApproximateTableRows, rows, row.Rank == 1, clustered)
+                    : seeks?.GetValueOrDefault(i.Name);
+                return row with { ProbeRows = rows, EstimatedPages = row.Rank < 2 ? pages : null };
+            }).ToArray();
             var estimate = indexes.Where(i => i.ExpectedRows != null)
                 .OrderByDescending(i => i.Assessment?.UniquePoint).FirstOrDefault()?.ExpectedRows;
-            if (!uncertain && item.Alternatives.Count > 0)
+            if (costs != null && item.Alternatives.Count > 0)
             {
-                var costs = new IndexUnionEstimator(new FilterCostEstimator(new IndexAnalyser()))
-                    .Estimate(table, dependency, [item]);
                 estimate = costs.OutputRows;
                 var byName = indexes.ToDictionary(i => i.Name);
                 var unions = costs.Paths.Where(p => p.Union != null).Select(p =>
@@ -104,18 +109,22 @@ public sealed class AccessTabViewModel : INotifyPropertyChanged
                     return new IndexRow(p.Index, "Index union", string.Join(", ", item.Predicates.Select(c => c.Column)),
                         "", p.Lookup ? "No" : "Yes", "", "Enabled", "Yes", reason, costs.TableRows, null)
                     {
-                        State = row.Operation,
+                        State = row.Operation, EstimatedPages = (double?)p.Pages,
                         Branches = p.Union!.Branches.Select(branch => byName[branch.Index] with
                         {
-                            IsBranch = true, State = "Seek", Seek = "Yes", Missing = "", Covering = "—",
+                            IsBranch = true, EstimatedPages = branch.IndexPages, State = "Seek", Seek = "Yes", Missing = "", Covering = "—",
                             SeekReason = $"Union input · {branch.IndexPages:N0} estimated page visits",
                             Assessment = new(SeekPotential.Yes, "Union input") { EstimatedRows = branch.RowsRead }
                         }).ToArray(),
                         Assessment = new(SeekPotential.Yes, reason) { EstimatedRows = estimate }
                     };
                 });
-                indexes = unions.Concat(indexes).OrderBy(i => i.Rank).ToArray();
+                indexes = unions.Concat(indexes).ToArray();
             }
+            indexes = indexes.OrderBy(i => i.Rank < 2 ? 0 : i.Rank)
+                .ThenBy(i => i.EstimatedPages ?? double.MaxValue).ThenBy(i => i.Rank)
+                .ThenBy(i => i.LeafPages ?? long.MaxValue)
+                .ThenBy(i => i.UsedBytes ?? long.MaxValue).ThenBy(i => i.Name).ToArray();
             var source = item.Source is { } id ? $"{labels[id]} · {string.Join(", ", item.SourceColumns!)}" : null;
             yield return new(labels[item.Target], string.Join(", ", item.Predicates.Select(p => p.Column).Distinct()),
                 item.Sql, string.Join(", ", item.Predicates.Select(p => p.Detail).Distinct()), source,

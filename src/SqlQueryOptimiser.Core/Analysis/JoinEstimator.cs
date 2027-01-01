@@ -2,6 +2,14 @@ namespace SqlQueryOptimiser.Core.Analysis;
 
 public static class JoinEstimator
 {
+    public static double? SeekPages(IndexMetadata index, double? total, double? rows, bool lookup, IndexMetadata? clustered)
+    {
+        if (index.Depth is not > 0 || index.LeafPages is not > 0 || total is not > 0 || rows == null ||
+            (lookup && clustered != null && clustered.Depth is not > 0)) return null;
+        var leaves = Math.Max(1, Math.Ceiling(rows.Value * index.LeafPages.Value / total.Value));
+        return index.Depth.Value - 1 + leaves + (lookup ? rows.Value * (clustered?.Depth ?? 1) : 0);
+    }
+
     /// <summary>Rows visited by one probe, before residual filtering. A scan visits the entire index.</summary>
     public static double? RowsRead(IndexMetadata index, AccessCondition join)
     {

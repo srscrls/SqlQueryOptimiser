@@ -38,6 +38,29 @@ public class AccessTabTests : IObjectCatalog
         return new DependencyReport(analysis, []);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ShallowerSeekBeatsSmallerIndex(bool joins)
+    {
+        var report = await Analyse(joins
+            ? "SELECT a.Notes FROM Orders a JOIN Buyers b ON a.Code=b.Id"
+            : "SELECT Notes FROM Orders WHERE Code=1");
+        var analysis = report.Analysis!;
+        var query = analysis.Query;
+        var tables = query.ResolvedObjects.ToDictionary(k => k.Key, v => v.Value);
+        var orders = tables[new(1)];
+        tables[new(1)] = orders with
+        {
+            Indexes = orders.Indexes.Select(i => i.Name == "OrdersSmall" ? i with { Depth = 4 } : i).ToArray()
+        };
+        var tab = new AccessTabViewModel();
+        tab.Load(new(analysis with { Query = query with { ResolvedObjects = tables } }, []), joins);
+        tab.Selected = tab.Rows.Single(r => r.Table.Contains("Orders"));
+        Assert.Equal(["OrdersWide", "OrdersSmall", "OrdersLookup"], tab.Indexes.Take(3).Select(i => i.Name));
+        Assert.Equal([2d, 4d, 22d], tab.Indexes.Take(3).Select(i => i.EstimatedPages!.Value));
+    }
+
     [Fact]
     public async Task SparseTargetDistinguishesJoinOutputFromProbeWork()
     {

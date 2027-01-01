@@ -6,28 +6,28 @@ namespace SqlQueryOptimiser.ViewModels;
 
 public sealed record CostRow(IndexCost Cost, bool IsBranch = false)
 {
-    public bool IsUnion => Cost.Union != null;
-    public string DisplayIndex => Cost.Union is { } union ? $"{union.Branches.Count} indexes"
+    public bool IsGroup => Cost.Branches.Count > 0;
+    public long? MatchedRows => Cost.Intersection?.MatchingRows ?? Cost.Union?.DistinctRows;
+    public string DisplayIndex => IsGroup ? $"{Cost.Branches.Count} indexes"
         : IsBranch ? $"    ↳  {Cost.Index}" : Cost.Index;
     public IEnumerable<CostRow> WithBranches()
     {
         yield return this;
-        if (Cost.Union == null) yield break;
-        foreach (var branch in Cost.Union.Branches)
+        foreach (var branch in Cost.Branches)
         {
-            // Branch costs originally describe standalone paths. The union pays for lookups only once.
+            // Only the group pays for lookups after matching or deduplicating keys.
             yield return new(branch with { Lookup = false, LookupRows = 0, LookupPages = 0 }, true);
         }
     }
-    public string Operation => (Cost.Union != null ? "Index union" : Cost.Seek ? "Seek" : "Scan") +
+    public string Operation => Cost.Access +
         (!Cost.Lookup ? "" : Cost.Heap ? " + RID lookup" : " + Key lookup");
 }
 
 public sealed record PlanRow(JoinStep? Step, IndexCost? Branch = null)
 {
-    public bool IsUnion => Step?.Union != null;
+    public bool IsGroup => Step?.Branches.Count > 0;
     public bool IsBranch => Branch != null;
-    public string? DisplayIndex => Step?.Union is { } union ? $"{union.Branches.Count} indexes"
+    public string? DisplayIndex => IsGroup ? $"{Step!.Branches.Count} indexes"
         : IsBranch ? $"    ↳  {Branch!.Index}" : Step?.Index;
     public string? Access => IsBranch ? "Seek" : Step?.Access;
     public double? Rows => IsBranch ? Branch?.RowsRead : Step?.OutputRows;
@@ -36,8 +36,7 @@ public sealed record PlanRow(JoinStep? Step, IndexCost? Branch = null)
     public static IEnumerable<PlanRow> ForStep(JoinStep step)
     {
         yield return new(step);
-        if (step.Union == null) yield break;
-        foreach (var branch in step.Union.Branches) yield return new(null, branch);
+        foreach (var branch in step.Branches) yield return new(null, branch);
     }
 }
 

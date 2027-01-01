@@ -191,9 +191,9 @@
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="Margin" Value="12,0"/>
         </Style>
-        <Style x:Key="UnionRow" TargetType="DataGridRow">
+        <Style x:Key="GroupedAccessRow" TargetType="DataGridRow">
             <Style.Triggers>
-                <DataTrigger Binding="{Binding IsUnion}" Value="True">
+                <DataTrigger Binding="{Binding IsGroup}" Value="True">
                     <Setter Property="Background" Value="#DDF2EF"/>
                     <Setter Property="Foreground" Value="#10564F"/>
                     <Setter Property="FontWeight" Value="SemiBold"/>
@@ -214,15 +214,16 @@
                     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
                 </DockPanel>
                 <TextBlock DockPanel.Dock="Bottom" Margin="12,5" Foreground="#346275" TextWrapping="Wrap"
-                           Text="Ranked by access type, then leaf pages. Coverage uses all required columns."/>
-                <DataGrid ItemsSource="{Binding Indexes}" RowStyle="{StaticResource UnionRow}" CanUserSortColumns="False">
+                           Text="Seeks ranked by estimated pages including lookups. Coverage uses all required columns."/>
+                <DataGrid ItemsSource="{Binding Indexes}" RowStyle="{StaticResource GroupedAccessRow}" CanUserSortColumns="False">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="Index" Binding="{Binding DisplayIndex}" Width="Auto"/>
                         <DataGridTextColumn Header="Key columns" Binding="{Binding Keys}" Width="Auto"/>
                         <DataGridTextColumn Header="State" Binding="{Binding DisplayState}" Width="Auto"/>
                         <DataGridTextColumn Header="Seek potential" Binding="{Binding Seek}" Width="Auto"/>
                         <DataGridTextColumn Header="Est. rows" Binding="{Binding ExpectedRows, StringFormat=N0, TargetNullValue=—}" Width="Auto"/>
-                        <DataGridTextColumn Header="Leaf pages ↑" Binding="{Binding LeafPages, StringFormat=N0, TargetNullValue=—}" Width="Auto"/>
+                        <DataGridTextColumn Header="Seek pages ↑" Binding="{Binding EstimatedPages, StringFormat=N0, TargetNullValue=—}" Width="Auto"/>
+                        <DataGridTextColumn Header="Leaf pages" Binding="{Binding LeafPages, StringFormat=N0, TargetNullValue=—}" Width="Auto"/>
                         <DataGridTextColumn Header="Covering" Binding="{Binding Covering}" Width="Auto"/>
                         <DataGridTextColumn Header="Size" Binding="{Binding Size}" Width="Auto"/>
                         <DataGridTextColumn Header="Missing" Binding="{Binding Missing}" Width="Auto"/>
@@ -501,8 +502,8 @@
                                            Margin="0,0,12,0" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
                             </DockPanel>
                             <TextBlock DockPanel.Dock="Bottom" Margin="12,5" Foreground="#346275" TextWrapping="Wrap"
-                                       Text="Assumes independent columns, equal page costs and in-memory duplicate removal for index unions. The lowest known total includes hidden scans. A dash means the estimate is unavailable."/>
-                            <DataGrid ItemsSource="{Binding Paths}" RowStyle="{StaticResource UnionRow}" CanUserSortColumns="False" FrozenColumnCount="1">
+                                       Text="Assumes independent columns, equal page costs and in-memory index intersections and unions. The lowest known total includes hidden scans. A dash means the estimate is unavailable."/>
+                            <DataGrid ItemsSource="{Binding Paths}" RowStyle="{StaticResource GroupedAccessRow}" CanUserSortColumns="False" FrozenColumnCount="1">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Index" Binding="{Binding DisplayIndex, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
                                     <DataGridTextColumn Header="Access" Binding="{Binding Operation, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
@@ -511,6 +512,13 @@
                                     <DataGridTextColumn Header="Index pages" Binding="{Binding Cost.IndexPages, StringFormat=N0, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
                                     <DataGridTextColumn Header="Lookup pages" Binding="{Binding Cost.LookupPages, StringFormat=N0, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
                                     <DataGridTextColumn Header="Rows read" Binding="{Binding Cost.RowsRead, StringFormat=N0, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
+                                    <DataGridTextColumn Header="Matched rows" Binding="{Binding MatchedRows, StringFormat=N0, TargetNullValue=—}" Width="Auto">
+                                        <DataGridTextColumn.HeaderStyle>
+                                            <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+                                                <Setter Property="ToolTip" Value="Rows after combining index inputs, before any base-table lookup."/>
+                                            </Style>
+                                        </DataGridTextColumn.HeaderStyle>
+                                    </DataGridTextColumn>
                                     <DataGridTextColumn Header="Lookups" Binding="{Binding Cost.LookupRows, StringFormat=N0, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
                                 </DataGrid.Columns>
                             </DataGrid>
@@ -569,6 +577,7 @@
                                         </DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
                                     <DataGridTextColumn Header="State" Binding="{Binding DisplayState}" Width="Auto"/>
+                                    <DataGridTextColumn Header="Seek pages / probe ↑" Binding="{Binding EstimatedPages, StringFormat=N2, TargetNullValue=—}" Width="Auto"/>
                                     <DataGridTextColumn Header="Rows read / probe" Binding="{Binding ProbeRows, StringFormat=N2, TargetNullValue=—}" Width="Auto"/>
                                     <DataGridTextColumn Header="Seek potential" Binding="{Binding Seek}" Width="Auto"/>
                                     <DataGridTextColumn Header="Leaf pages" Binding="{Binding LeafPages, StringFormat=N0, TargetNullValue=—}" Width="Auto"/>
@@ -585,8 +594,8 @@
                     <DockPanel DataContext="{Binding FilterCosts}" Background="White">
                         <TextBlock DockPanel.Dock="Top" Margin="12,10" Text="{Binding Plan.Summary}" FontWeight="SemiBold" TextWrapping="Wrap"/>
                         <TextBlock DockPanel.Dock="Bottom" Margin="12,8" Foreground="#346275" TextWrapping="Wrap"
-                                   Text="Indented seeks belong to the step above. Their rows and pages are per union, before duplicate removal. Step totals already include them. The plan ignores SQL hints and assumes an in-memory hash."/>
-                        <DataGrid ItemsSource="{Binding PlanRows}" RowStyle="{StaticResource UnionRow}" CanUserSortColumns="False">
+                                   Text="Indented seeks are inputs to the intersection or union above. Step totals already include their page reads. The plan ignores SQL hints and assumes an in-memory hash."/>
+                        <DataGrid ItemsSource="{Binding PlanRows}" RowStyle="{StaticResource GroupedAccessRow}" CanUserSortColumns="False">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="Step" Binding="{Binding Step.Number, FallbackValue=''}" Width="Auto"/>
                                 <DataGridTextColumn Header="Table" Binding="{Binding Step.Table, FallbackValue=''}" Width="Auto"/>

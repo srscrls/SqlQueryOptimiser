@@ -91,6 +91,12 @@ The index grid estimates whether a predicate can supply search bounds on a rowst
 
 These are syntactic estimates. Implicit type conversions, collation, computed columns, parameter values and SQL Server rewrites can change the actual access path. Simple aliases pass through to their source columns. Complex expressions and outer joins may remain unknown.
 
+## Index intersections for AND filters
+
+For conditions such as `WHERE a.Region = 3 AND a.Status = 7`, **Filter costs** compares pairs of nonclustered seeks on different leading columns with individual seeks and scans. Each pair appears as one group with two indented inputs. **Rows read** adds both input counts. **Matched rows** estimates how many rows survive the intersection and any predicates available in the two indexes. Only those rows need lookups if the combined columns do not cover the query. Filters that require the lookup can further reduce the final result.
+
+The comparison counts logical page visits and assumes independent column distributions and in-memory matching. It excludes CPU and spills. Each candidate pairs two indexes even when more predicates are present. The generated SQL requests a winning intersection using a single `WITH (INDEX ([IX_Region], [IX_Status]))` hint. SQL Server chooses the individual access operators. Check the actual reads in **Comparison**.
+
 ## Index unions for OR filters
 
 For a filter such as `WHERE a.CompanyRef = 103 OR a.AccountRef = 79`, **Filter costs** compares independent index seeks with scans and other available paths. The summary keeps one row per table reference. **Filters**, **Filter costs** and **Join plan** group each union's seeks beneath its total. Indented rows are already included in the total. The estimate assumes independent conditions, so two branches matching 10% each return an estimated 19% after overlap. Lookup costs apply once per distinct qualifying key. Duplicate removal is assumed to fit in memory. CPU, sort spills and hash spills are outside the page model.

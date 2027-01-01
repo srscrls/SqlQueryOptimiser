@@ -45,6 +45,17 @@ public sealed class OptimisedSqlGenerator : IOptimisedSqlGenerator
         var inputs = ordered.Cast<TableReference>().ToArray();
         foreach (var step in plan.Steps)
         {
+            if (step.Intersection is { } intersection)
+            {
+                var names = intersection.Branches.Select(b => b.Index).ToArray();
+                var indexes = query.ResolvedObjects[step.Reference].Indexes;
+                if (names.Length != 2 || names[0] == names[1] || names.Any(name => !indexes.Any(i =>
+                    i.Name == name && !i.IsDisabled && i.FilterPredicate == null && i.TypeDescription == "NONCLUSTERED")))
+                    return Skip($"The index pair is unavailable on {step.Table}.");
+                // A single INDEX list requests index ANDing. Let SQL Server choose the access for each input.
+                ApplyHints(tables[step.Reference], names, null);
+                continue;
+            }
             if (step.Union is { } union)
             {
                 if (outer || union.Keys.Count == 0)
@@ -143,19 +154,24 @@ public sealed class OptimisedSqlGenerator : IOptimisedSqlGenerator
         }
     }
 
-    internal static void ApplyAccess(NamedTableReference table, string indexName, bool seek)
+    internal static void ApplyAccess(NamedTableReference table, string indexName, bool seek) =>
+        ApplyHints(table, [indexName], seek);
+
+    private static void ApplyHints(NamedTableReference table, IEnumerable<string> names, bool? seek)
     {
         foreach (var hint in table.TableHints.Where(h => h.HintKind is TableHintKind.Index
             or TableHintKind.ForceScan or TableHintKind.ForceSeek).ToArray())
             table.TableHints.Remove(hint);
         var index = new IndexTableHint { HintKind = TableHintKind.Index };
-        index.IndexValues.Add(new IdentifierOrValueExpression
-        {
-            Identifier = new Identifier { Value = indexName, QuoteType = QuoteType.SquareBracket }
-        });
+        foreach (var name in names)
+            index.IndexValues.Add(new IdentifierOrValueExpression
+            {
+                Identifier = new Identifier { Value = name, QuoteType = QuoteType.SquareBracket }
+            });
         table.TableHints.Add(index);
-        table.TableHints.Add(new TableHint { HintKind = seek
-            ? TableHintKind.ForceSeek : TableHintKind.ForceScan });
+        if (seek.HasValue)
+            table.TableHints.Add(new TableHint { HintKind = seek.Value
+                ? TableHintKind.ForceSeek : TableHintKind.ForceScan });
     }
 
     private static Identifier Name(NamedTableReference table) => table.Alias ?? table.SchemaObject.BaseIdentifier;

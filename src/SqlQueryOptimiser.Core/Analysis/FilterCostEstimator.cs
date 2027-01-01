@@ -5,14 +5,25 @@ public sealed record IndexCost(string Index, bool Seek, bool Lookup, bool Heap,
 {
     public int? Probes { get; init; }
     public IndexUnion? Union { get; init; }
+    public IndexIntersection? Intersection { get; init; }
+    public IReadOnlyList<IndexCost> Branches => Intersection?.Branches ?? Union?.Branches ?? [];
+    public string Access => Intersection != null ? "Index intersection" : Union != null ? "Index union"
+        : Seek ? "Seek" : "Scan";
     public decimal? Pages => IndexPages + LookupPages;
 }
 
-public sealed record FilterEstimate(long? TableRows, long? OutputRows, IReadOnlyList<IndexCost> Paths);
+public sealed record FilterEstimate(long? TableRows, long? OutputRows, IReadOnlyList<IndexCost> Paths)
+{
+    public bool HasSeekPair { get; init; }
+}
 
-/// <summary>Compares single-index rowstore paths using equally weighted logical page visits.</summary>
+public sealed record IndexIntersection(IReadOnlyList<IndexCost> Branches, long MatchingRows);
+
+/// <summary>Compares rowstore scans, seeks and pairwise intersections using equally weighted page visits.</summary>
 public sealed class FilterCostEstimator(IIndexAnalyser analyser)
 {
+    private sealed record SeekInput(string LeadingKey, IndexCost Cost, string[] Missing);
+
     public FilterEstimate Estimate(ObjectMetadata table, ObjectDependency dependency,
         IReadOnlyList<ColumnPredicate> filters, IReadOnlySet<string>? orColumns = null, long? orRows = null)
     {
@@ -57,26 +68,23 @@ public sealed class FilterCostEstimator(IIndexAnalyser analyser)
         }
 
         var paths = new List<IndexCost>();
+        var inputs = new List<SeekInput>();
+        var heap = clustered == null;
+        int? lookupDepth = heap ? 1 : clustered!.Depth;
+        decimal? LookupPages(long? rows) => rows == 0 ? 0 : lookupDepth is > 0 ? (decimal?)rows * lookupDepth : null;
         foreach (var index in indexes)
         {
             var missing = CoveringIndexes.Missing(table, index, dependency.Columns, StringComparer.Ordinal);
             var lookup = missing.Length > 0;
             var lookupRows = lookup ? Rows(groups.Keys.Except(missing)) : 0;
-            int? lookupDepth = clustered == null ? 1 : clustered.Depth;
-            decimal? lookupPages = lookupRows == 0 ? 0 :
-                lookupDepth is > 0 ? (decimal?)lookupRows * lookupDepth : null;
-            var heap = clustered == null;
-            paths.Add(new(index.Name, false, lookup, heap, count, lookupRows, index.LeafPages, lookupPages));
+            paths.Add(new(index.Name, false, lookup, heap, count, lookupRows, index.LeafPages, LookupPages(lookupRows)));
 
             var seek = analyser.Assess(index, [], filters, true);
             if (seek.Potential != SeekPotential.Yes) continue;
             var prefix = seek.KeyPotential.Where(k => k.Value == SeekPotential.Yes).Select(k => k.Key).ToArray();
             var read = prefix.Length == 1 && seek.PointRows != null ? seek.EstimatedRows : Rows(prefix);
             if (lookup && seek.PointRows != null && groups.Count == 1)
-            {
                 lookupRows = read;
-                lookupPages = read == 0 ? 0 : lookupDepth is > 0 ? (decimal?)read * lookupDepth : null;
-            }
             var probes = seek.ProbeCount;
             long? pages = null;
             if (index.Depth is > 0 && index.LeafPages is > 0 && count is > 0 && read != null &&
@@ -85,9 +93,46 @@ public sealed class FilterCostEstimator(IIndexAnalyser analyser)
                 var leaves = LookupCost.RangePages(Math.Clamp(read.Value, 1, count.Value), count.Value, index.LeafPages.Value, seek.PointRows);
                 pages = leaves + (long)probes * (index.Depth.Value - 1);
             }
-            paths.Add(new(index.Name, true, lookup, heap, read, lookupRows, pages, lookupPages) { Probes = probes });
+            var path = new IndexCost(index.Name, true, lookup, heap, read, lookupRows, pages, LookupPages(lookupRows))
+                { Probes = probes };
+            paths.Add(path);
+            if (index.TypeDescription == "NONCLUSTERED" && pages != null && orColumns == null && groups.Count > 1)
+                inputs.Add(new(index.OrderedKeys[0].Column, path, missing));
+        }
+
+        // Match row locators in memory. The pair can use columns from either leaf before fetching base rows.
+        var hasSeekPair = false;
+        foreach (var (first, second) in Pairs(inputs))
+        {
+            hasSeekPair = true;
+            // A covering input can evaluate the other predicate directly.
+            if (!first.Cost.Lookup || !second.Cost.Lookup) continue;
+            var missing = first.Missing.Intersect(second.Missing, StringComparer.Ordinal).ToArray();
+            if (Rows(groups.Keys.Except(missing)) is not long matches) continue;
+            var lookup = missing.Length != 0;
+            var lookups = lookup ? matches : 0;
+            var a = first.Cost;
+            var b = second.Cost;
+            var pair = new IndexCost($"{a.Index} ∩ {b.Index}", true, lookup, heap,
+                a.RowsRead + b.RowsRead, lookups, a.IndexPages + b.IndexPages, LookupPages(lookups))
+            {
+                Probes = a.Probes + b.Probes,
+                Intersection = new([a, b], matches)
+            };
+            if (a.Pages <= pair.Pages || b.Pages <= pair.Pages) continue;
+            paths.Add(pair);
         }
         return new(count, Rows(groups.Keys), paths.OrderBy(p => p.Pages == null).ThenBy(p => p.Pages)
-            .ThenBy(p => p.Lookup).ThenByDescending(p => p.Seek).ThenBy(p => p.Index).ToArray());
+            .ThenBy(p => p.Intersection != null).ThenBy(p => p.Lookup)
+            .ThenByDescending(p => p.Seek).ThenBy(p => p.Index).ToArray()) { HasSeekPair = hasSeekPair };
+    }
+
+    private static IEnumerable<(SeekInput, SeekInput)> Pairs(List<SeekInput> inputs)
+    {
+        var ordered = inputs.OrderBy(i => i.Cost.RowsRead).ThenBy(i => i.Cost.Index).ToArray();
+        for (var i = 0; i < ordered.Length; i++)
+            for (var j = i + 1; j < ordered.Length; j++)
+                if (ordered[i].LeadingKey != ordered[j].LeadingKey)
+                    yield return (ordered[i], ordered[j]);
     }
 }
