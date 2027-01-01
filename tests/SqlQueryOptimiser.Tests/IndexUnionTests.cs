@@ -94,6 +94,50 @@ public class IndexUnionTests : IObjectCatalog
     }
 
     [Fact]
+    public async Task GroupedRowsKeepOneSummaryAndOneStepAndChargeLookupOnlyOnce()
+    {
+        var (costs, _) = await Analyse("SELECT Payload FROM T WHERE A=3 OR B=7");
+        var summary = Assert.Single(costs.Tables);
+        Assert.Equal("2 indexes", summary.Best!.DisplayIndex);
+        Assert.True(costs.Paths[0].IsUnion);
+        Assert.Equal(60m, costs.Paths[0].Cost.LookupPages);
+        var branches = costs.Paths.Skip(1).Take(2).ToArray();
+        Assert.Equal(["IX_A", "IX_B"], branches.Select(b => b.Cost.Index));
+        Assert.All(branches, b =>
+        {
+            Assert.True(b.IsBranch);
+            Assert.Equal("Seek", b.Operation);
+            Assert.Equal(0m, b.Cost.LookupPages);
+        });
+        Assert.Single(costs.Plan.Steps);
+        Assert.Equal(64d, costs.Plan.Pages);
+        Assert.Equal(3, costs.PlanRows.Count);
+        Assert.True(costs.PlanRows[0].IsUnion);
+        Assert.All(costs.PlanRows.Skip(1), b =>
+        {
+            Assert.True(b.IsBranch);
+            Assert.Null(b.Step);
+            Assert.Equal(2d, b.Pages);
+        });
+        costs.Load(null);
+        Assert.Empty(costs.PlanRows);
+    }
+
+    [Fact]
+    public async Task FilterIndexesShowBranchDetailsForOneCondition()
+    {
+        var query = new ScriptDomQueryParser().Parse("SELECT Id FROM T WHERE A=3 OR B=7").Query!;
+        var expanded = await new ScriptDomQueryExpander(this).ExpandAsync(query);
+        var filters = new AccessTabViewModel();
+        filters.Load(new(new ScriptDomDependencyAnalyser().Analyse(expanded), []), false);
+        Assert.Single(filters.Rows);
+        Assert.True(filters.Indexes[0].IsUnion);
+        Assert.Equal(20L, filters.Indexes[0].ExpectedRows);
+        Assert.Equal(["IX_A", "IX_B"], filters.Indexes.Where(i => i.IsBranch).Select(i => i.Name));
+        Assert.All(filters.Indexes.Where(i => i.IsBranch), i => Assert.Equal(10L, i.ExpectedRows));
+    }
+
+    [Fact]
     public async Task UnionCanDriveAJoin()
     {
         var (costs, sql) = await Analyse("SELECT a.Id,b.Payload FROM T a JOIN T b ON a.Id=b.Id WHERE a.A=1 OR a.B=2");

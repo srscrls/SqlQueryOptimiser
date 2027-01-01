@@ -179,8 +179,9 @@ public class AccessTabTests : IObjectCatalog
         Assert.Equal(0.1, tab.Selected.Fraction);
         Assert.Equal(["OrdersSmall", "OrdersWide", "OrdersLookup", "PK"], tab.Indexes.Select(i => i.Name));
         Assert.Equal(["Seek", "Seek", "Seek + Key lookup", "Scan"], tab.Indexes.Select(i => i.State));
-        tab.ShowScanLookups = true;
-        Assert.Equal("Scan + Key lookup", tab.Indexes.Last().State);
+        tab.ShowAllIndexes = true;
+        Assert.Contains(tab.Indexes, i => i.State == "Scan + Key lookup");
+        Assert.Contains(tab.Indexes, i => i.DisplayState == "Disabled");
         tab.Selected = tab.Rows[2];
         Assert.Equal("No", tab.Selected.Seek);
         tab.Load(null, false);
@@ -208,6 +209,21 @@ public class AccessTabTests : IObjectCatalog
         Assert.Contains($" {from} ·", row.Source);
         Assert.Contains($" {to} ·", row.Target);
         Assert.Equal("Conditional", tab.Indexes[0].Seek);
+    }
+
+    [Fact]
+    public async Task JoinIndexesDefaultToUsablePathsAndCanShowTheEntireCatalog()
+    {
+        var tab = await Load("SELECT a.Notes,b.Notes FROM Orders a JOIN Buyers b ON a.Code=b.Code", true);
+        Assert.Equal(["BuyersSmall", "BuyersWide", "BuyersLookup", "PK"], tab.Indexes.Select(i => i.Name));
+        tab.ShowAllIndexes = true;
+        Assert.Equal(6, tab.Indexes.Count);
+        Assert.Contains(tab.Indexes, i => i.State == "Scan + Key lookup");
+        Assert.Contains(tab.Indexes, i => i.DisplayState == "Disabled");
+        tab.Selected = tab.Rows[1];
+        Assert.Equal(6, tab.Indexes.Count);
+        tab.ShowAllIndexes = false;
+        Assert.Equal(["OrdersSmall", "OrdersWide", "OrdersLookup", "PK"], tab.Indexes.Select(i => i.Name));
     }
 
     [Fact]

@@ -4,14 +4,41 @@ using SqlQueryOptimiser.Core.Analysis;
 
 namespace SqlQueryOptimiser.ViewModels;
 
-public sealed record CostRow(IndexCost Cost)
+public sealed record CostRow(IndexCost Cost, bool IsBranch = false)
 {
+    public bool IsUnion => Cost.Union != null;
+    public string DisplayIndex => Cost.Union is { } union ? $"{union.Branches.Count} indexes"
+        : IsBranch ? $"    ↳  {Cost.Index}" : Cost.Index;
+    public IEnumerable<CostRow> WithBranches()
+    {
+        yield return this;
+        if (Cost.Union == null) yield break;
+        foreach (var branch in Cost.Union.Branches)
+        {
+            // Branch costs originally describe standalone paths. The union pays for lookups only once.
+            yield return new(branch with { Lookup = false, LookupRows = 0, LookupPages = 0 }, true);
+        }
+    }
     public string Operation => (Cost.Union != null ? "Index union" : Cost.Seek ? "Seek" : "Scan") +
         (!Cost.Lookup ? "" : Cost.Heap ? " + RID lookup" : " + Key lookup");
-    public string Breakdown => Cost.Union is { } union
-        ? string.Join(" + ", union.Branches.Select(b => $"{b.Index} ({b.RowsRead:N0} rows, {b.IndexPages:N0} pages)"))
-            + $" → {union.DistinctRows:N0} distinct rows"
-        : "";
+}
+
+public sealed record PlanRow(JoinStep? Step, IndexCost? Branch = null)
+{
+    public bool IsUnion => Step?.Union != null;
+    public bool IsBranch => Branch != null;
+    public string? DisplayIndex => Step?.Union is { } union ? $"{union.Branches.Count} indexes"
+        : IsBranch ? $"    ↳  {Branch!.Index}" : Step?.Index;
+    public string? Access => IsBranch ? "Seek" : Step?.Access;
+    public double? Rows => IsBranch ? Branch?.RowsRead : Step?.OutputRows;
+    public double? Pages => IsBranch ? Branch?.IndexPages : Step?.Pages;
+
+    public static IEnumerable<PlanRow> ForStep(JoinStep step)
+    {
+        yield return new(step);
+        if (step.Union == null) yield break;
+        foreach (var branch in step.Union.Branches) yield return new(null, branch);
+    }
 }
 
 public sealed record TableCostRow(string Table, string Filters, FilterEstimate Estimate)
@@ -25,6 +52,7 @@ public sealed class FilterCostsViewModel : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
     public IReadOnlyList<TableCostRow> Tables { get; private set; } = [];
     public JoinPlan Plan { get; private set; } = new("Analyse a query to compare join orders.", []);
+    public IReadOnlyList<PlanRow> PlanRows { get; private set; } = [];
     public TableCostRow? Selected
     {
         get;
@@ -48,7 +76,8 @@ public sealed class FilterCostsViewModel : INotifyPropertyChanged
     }
 
     public IReadOnlyList<CostRow> Paths => Selected?.Paths
-        .Where(p => ShowScanLookups || p.Cost.Seek || !p.Cost.Lookup).ToArray() ?? [];
+        .Where(p => ShowScanLookups || p.Cost.Seek || !p.Cost.Lookup)
+        .SelectMany(p => p.WithBranches()).ToArray() ?? [];
 
     private void Changed(string name)
     {
@@ -63,6 +92,8 @@ public sealed class FilterCostsViewModel : INotifyPropertyChanged
         Plan = report?.Analysis == null ? new("Analyse a query to compare join orders.", [])
             : costs.Count == 0 ? new("No complete table estimates available.", [])
             : JoinPlanner.Plan(report.Analysis, costs);
+        PlanRows = Plan.Steps.SelectMany(PlanRow.ForStep).ToArray();
+        PropertyChanged?.Invoke(this, new(nameof(PlanRows)));
         PropertyChanged?.Invoke(this, new(nameof(Plan)));
         PropertyChanged?.Invoke(this, new(nameof(Tables)));
         Selected = Tables.FirstOrDefault();

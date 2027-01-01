@@ -30,26 +30,31 @@ public sealed class AccessTabViewModel : INotifyPropertyChanged
             Refresh();
         }
     }
-    public bool ShowScanLookups
+    public bool ShowAllIndexes
     {
         get;
         set
         {
             if (field == value) return;
             field = value;
-            PropertyChanged?.Invoke(this, new(nameof(ShowScanLookups)));
+            PropertyChanged?.Invoke(this, new(nameof(ShowAllIndexes)));
             Refresh();
         }
     }
     public IReadOnlyList<IndexRow> Indexes { get; private set; } = [];
-    public string ToggleLabel => $"Show scan + lookup ({Selected?.Indexes.Count(i => i.Rank == 3) ?? 0})";
     public string Title => Selected == null ? "No condition selected" : $"Indexes · {Selected.Target}";
 
     private void Refresh()
     {
-        Indexes = Selected?.Indexes.Where(i => ShowScanLookups || i.Rank != 3).ToArray() ?? [];
+        var visible = new List<IndexRow>();
+        foreach (var index in Selected?.Indexes ?? [])
+        {
+            if (!ShowAllIndexes && index.Rank > 2) continue;
+            visible.Add(index);
+            visible.AddRange(index.Branches);
+        }
+        Indexes = visible;
         PropertyChanged?.Invoke(this, new(nameof(Indexes)));
-        PropertyChanged?.Invoke(this, new(nameof(ToggleLabel)));
         PropertyChanged?.Invoke(this, new(nameof(Title)));
     }
 
@@ -77,7 +82,7 @@ public sealed class AccessTabViewModel : INotifyPropertyChanged
         {
             var table = query.ResolvedObjects[item.Target];
             var dependency = dependencies[item.Target] with { Seeks = item.Seeks };
-            var indexes = table.Indexes.Where(i => !i.IsDisabled)
+            var indexes = table.Indexes
                 .Select(i => AnalysisRows.Describe(table, i, dependency, uncertain) with
                 {
                     ProbeRows = joins && !uncertain ? JoinEstimator.RowsRead(i, item) : null
@@ -91,14 +96,22 @@ public sealed class AccessTabViewModel : INotifyPropertyChanged
                 var costs = new IndexUnionEstimator(new FilterCostEstimator(new IndexAnalyser()))
                     .Estimate(table, dependency, [item]);
                 estimate = costs.OutputRows;
+                var byName = indexes.ToDictionary(i => i.Name);
                 var unions = costs.Paths.Where(p => p.Union != null).Select(p =>
                 {
                     var row = new CostRow(p);
+                    var reason = $"Combined estimate after duplicate removal · {p.Pages:N0} pages";
                     return new IndexRow(p.Index, "Index union", string.Join(", ", item.Predicates.Select(c => c.Column)),
-                        "", p.Lookup ? "No" : "Yes", "", "Enabled", "Yes", row.Breakdown, costs.TableRows, null)
+                        "", p.Lookup ? "No" : "Yes", "", "Enabled", "Yes", reason, costs.TableRows, null)
                     {
                         State = row.Operation,
-                        Assessment = new(SeekPotential.Yes, row.Breakdown) { EstimatedRows = estimate }
+                        Branches = p.Union!.Branches.Select(branch => byName[branch.Index] with
+                        {
+                            IsBranch = true, State = "Seek", Seek = "Yes", Missing = "", Covering = "—",
+                            SeekReason = $"Union input · {branch.IndexPages:N0} estimated page visits",
+                            Assessment = new(SeekPotential.Yes, "Union input") { EstimatedRows = branch.RowsRead }
+                        }).ToArray(),
+                        Assessment = new(SeekPotential.Yes, reason) { EstimatedRows = estimate }
                     };
                 });
                 indexes = unions.Concat(indexes).OrderBy(i => i.Rank).ToArray();

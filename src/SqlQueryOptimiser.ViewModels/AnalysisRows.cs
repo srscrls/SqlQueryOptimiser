@@ -18,6 +18,11 @@ public sealed record IndexRow(string Name, string Type, string Keys, string Incl
     };
 
     public string State { get; init; } = "—";
+    public IReadOnlyList<IndexRow> Branches { get; init; } = [];
+    public bool IsUnion => Branches.Count > 0;
+    public bool IsBranch { get; init; }
+    public string DisplayIndex => IsUnion ? $"{Branches.Count} indexes" : IsBranch ? $"    ↳  {Name}" : Name;
+    public string DisplayState => Status is "Disabled" or "Filtered" ? Status : State;
     public double? ProbeRows { get; init; }
     public Func<TippingPointViewModel>? OpenEstimate { get; init; }
     public bool CanEstimate => OpenEstimate != null;
