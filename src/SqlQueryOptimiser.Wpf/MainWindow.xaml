@@ -490,6 +490,7 @@
                                     <DataGridTextColumn Header="Index" Binding="{Binding Cost.Index, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
                                     <DataGridTextColumn Header="Access" Binding="{Binding Operation, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
                                     <DataGridTextColumn Header="Total pages ↑" Binding="{Binding Cost.Pages, StringFormat=N0, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
+                                    <DataGridTextColumn Header="Seek probes" Binding="{Binding Cost.Probes, StringFormat=N0, TargetNullValue=—}" Width="Auto"/>
                                     <DataGridTextColumn Header="Index pages" Binding="{Binding Cost.IndexPages, StringFormat=N0, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
                                     <DataGridTextColumn Header="Lookup pages" Binding="{Binding Cost.LookupPages, StringFormat=N0, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
                                     <DataGridTextColumn Header="Rows read" Binding="{Binding Cost.RowsRead, StringFormat=N0, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>

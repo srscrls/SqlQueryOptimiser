@@ -3,6 +3,7 @@ namespace SqlQueryOptimiser.Core.Analysis;
 public sealed record IndexCost(string Index, bool Seek, bool Lookup, bool Heap,
     long? RowsRead, long? LookupRows, long? IndexPages, decimal? LookupPages)
 {
+    public int? Probes { get; init; }
     public decimal? Pages => IndexPages + LookupPages;
 }
 
@@ -64,15 +65,22 @@ public sealed class FilterCostEstimator(IIndexAnalyser analyser)
 
             var seek = analyser.Assess(index, [], filters, true);
             if (seek.Potential != SeekPotential.Yes) continue;
-            var prefix = seek.KeyPotential.Where(k => k.Value == SeekPotential.Yes).Select(k => k.Key);
-            var read = Rows(prefix);
-            long? pages = null;
-            if (index.Depth is > 0 && index.LeafPages is > 0 && count is > 0 && read != null)
+            var prefix = seek.KeyPotential.Where(k => k.Value == SeekPotential.Yes).Select(k => k.Key).ToArray();
+            var read = prefix.Length == 1 && seek.PointRows != null ? seek.EstimatedRows : Rows(prefix);
+            if (lookup && seek.PointRows != null && groups.Count == 1)
             {
-                var leaves = LookupCost.RangePages(Math.Clamp(read.Value, 1, count.Value), count.Value, index.LeafPages.Value);
-                pages = leaves + (index.Depth.Value - 1);
+                lookupRows = read;
+                lookupPages = read == 0 ? 0 : lookupDepth is > 0 ? (decimal?)read * lookupDepth : null;
             }
-            paths.Add(new(index.Name, true, lookup, heap, read, lookupRows, pages, lookupPages));
+            var probes = seek.ProbeCount;
+            long? pages = null;
+            if (index.Depth is > 0 && index.LeafPages is > 0 && count is > 0 && read != null &&
+                (probes == 1 || seek.PointRows != null))
+            {
+                var leaves = LookupCost.RangePages(Math.Clamp(read.Value, 1, count.Value), count.Value, index.LeafPages.Value, seek.PointRows);
+                pages = leaves + (long)probes * (index.Depth.Value - 1);
+            }
+            paths.Add(new(index.Name, true, lookup, heap, read, lookupRows, pages, lookupPages) { Probes = probes });
         }
         return new(count, Rows(groups.Keys), paths.OrderBy(p => p.Pages == null).ThenBy(p => p.Pages)
             .ThenBy(p => p.Lookup).ThenByDescending(p => p.Seek).ThenBy(p => p.Index).ToArray());

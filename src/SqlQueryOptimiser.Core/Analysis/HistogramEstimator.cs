@@ -13,6 +13,21 @@ internal static class HistogramEstimator
     internal static double? EqualityFrequency(IndexMetadata index, string literal) =>
         Locate(index.Histogram.Where(h => h.High != null).ToArray(), literal)?.Equal;
 
+    internal static double[]? EstimatePoints(IndexMetadata index, IReadOnlyList<string?> values)
+    {
+        var unique = index.IsUnique && index.OrderedKeys.Count == 1;
+        var steps = index.Histogram.Where(h => h.High != null).ToArray();
+        var rows = new double[values.Count];
+        for (var i = 0; i < values.Count; i++)
+        {
+            var hit = values[i] is string literal ? Locate(steps, literal)?.Equal : null;
+            var frequency = unique ? Math.Min(hit ?? 1, 1) : hit ?? index.AverageRowsPerLeadingValue;
+            if (frequency is not >= 0) return null;
+            rows[i] = frequency.Value;
+        }
+        return rows;
+    }
+
     public static (long Rows, string Detail)? Estimate(IndexMetadata index, ColumnPredicate[] predicates, bool point)
     {
         var steps = index.Histogram.Where(s => s.High != null).ToArray();

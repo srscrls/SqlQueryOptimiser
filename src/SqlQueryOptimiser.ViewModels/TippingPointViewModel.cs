@@ -9,10 +9,10 @@ public sealed class TippingPointViewModel : INotifyPropertyChanged
     private readonly LookupCost? cost;
     private string input;
 
-    public TippingPointViewModel(IndexMetadata index, IndexMetadata clustered)
+    public TippingPointViewModel(IndexMetadata index, IndexMetadata clustered, IReadOnlyList<double>? points = null)
     {
         Indexes = $"{index.Name}   →   {clustered.Name}";
-        cost = LookupCost.Create(index, clustered);
+        cost = LookupCost.Create(index, clustered, points);
         var first = cost?.FirstCheaperScan();
         input = (first ?? cost?.Rows)?.ToString() ?? "";
         Summary = cost == null ? "Estimate unavailable"
@@ -22,7 +22,7 @@ public sealed class TippingPointViewModel : INotifyPropertyChanged
             ? "Requires a positive nonclustered row count, leaf page counts and tree depths for both indexes. Check the catalog statistics and permissions."
             : $"Nonclustered index   ·   {cost.Rows:N0} rows on {cost.IndexLeaves:N0} leaf pages\n" +
               $"Clustered scan   ·   {cost.ScanPages:N0} leaf pages\n" +
-              $"Seek   ·   {cost.Descent} upper pages + range pages + {cost.LookupDepth} pages per lookup";
+              $"Probes   ·   {cost.Probes:N0}   ·   {cost.Descent} upper pages + range pages + {cost.LookupDepth} pages per lookup";
         Boundary = first is > 1 ? Compare(first.Value - 1) + "\n" + Compare(first.Value)
             : cost == null ? "" : Compare(first ?? cost.Rows);
     }

@@ -128,7 +128,7 @@ internal static class AnalysisRows
             Assessment = assessment,
             OpenEstimate = covering == "No" && clustered != null && index.TypeDescription == "NONCLUSTERED"
                 && assessment?.Potential is SeekPotential.Yes or SeekPotential.Conditional
-                ? () => new TippingPointViewModel(index, clustered) : null,
+                ? () => new TippingPointViewModel(index, clustered, assessment.PointRows) : null,
             State = AccessState(assessment, covering, clustered != null)
         };
     }

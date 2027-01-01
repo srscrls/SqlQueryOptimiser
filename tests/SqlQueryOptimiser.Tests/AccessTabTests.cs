@@ -194,7 +194,7 @@ public class AccessTabTests : IObjectCatalog
         var tab = await Load("SELECT Id FROM Orders WHERE Code BETWEEN 1 AND 3 AND (Id=1 OR Id=2)");
         Assert.Equal(2, tab.Rows.Count);
         Assert.Contains(tab.Rows, r => r.Sql.Contains("BETWEEN 1 AND 3"));
-        Assert.Contains(tab.Rows, r => r.Sql.Contains("OR") && r.Seek == "Unknown");
+        Assert.Contains(tab.Rows, r => r.Sql.Contains("OR") && r.Seek == "Yes" && r.EstimatedRows == 2);
     }
 
     [Theory]

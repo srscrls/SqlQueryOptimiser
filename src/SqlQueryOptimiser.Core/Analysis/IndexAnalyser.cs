@@ -7,6 +7,8 @@ public sealed record SeekAssessment(SeekPotential Potential, string Reason)
     public string? EstimateDetail { get; init; }
     public bool UniquePoint { get; init; }
     public long? EstimatedRows { get; init; }
+    public IReadOnlyList<double>? PointRows { get; init; }
+    public int ProbeCount { get; init; } = 1;
     public IReadOnlyDictionary<string, SeekPotential> KeyPotential { get; init; }
         = new Dictionary<string, SeekPotential>();
 
@@ -17,7 +19,10 @@ public sealed record SeekAssessment(SeekPotential Potential, string Reason)
 
 public enum PredicateKind { Equality, InList, Range, Join, NonSargable, Unknown }
 
-public sealed record ColumnPredicate(string Column, PredicateKind Kind, string Detail, SeekBound? Bound = null);
+public sealed record ColumnPredicate(string Column, PredicateKind Kind, string Detail, SeekBound? Bound = null)
+{
+    public IReadOnlyList<string?>? Values { get; init; }
+}
 
 public interface IIndexAnalyser
 {
@@ -85,10 +90,20 @@ public sealed class IndexAnalyser : IIndexAnalyser
         if (conditional) prefix.Add("Depends on join order and algorithm");
         var uniquePoint = index.IsUnique && pointKeys == index.OrderedKeys.Count;
         var leading = predicates.Where(p => p.Column == index.OrderedKeys[0].Column).ToArray();
+        var points = leading is [{ Kind: PredicateKind.InList, Values: { Count: > 0 } values }]
+            ? HistogramEstimator.EstimatePoints(index, values) : null;
         var estimate = HistogramEstimator.Estimate(index, leading, pointKeys > 0);
+        if (points != null)
+        {
+            var total = Math.Min(index.ApproximateRows ?? long.MaxValue, Math.Round(points.Sum(), MidpointRounding.AwayFromZero));
+            if (total < long.MaxValue)
+                estimate = ((long)total, "Sum of equality estimates for distinct values, using leading-key statistics or uniqueness.");
+        }
         return new(keys[index.OrderedKeys[0].Column], string.Join(". ", prefix) + ".")
         {
             KeyPotential = keys,
+            PointRows = points,
+            ProbeCount = leading is [{ Values: { Count: > 0 } list }] ? list.Count : 1,
             UniquePoint = uniquePoint,
             EstimateDetail = estimate?.Detail,
             EstimatedRows = index.ApproximateRows == 0 ? 0

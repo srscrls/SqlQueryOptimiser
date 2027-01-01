@@ -33,7 +33,7 @@
                         </StackPanel>
                     </Border>
                     <TextBlock Margin="0,14,0,0" Foreground="#436271"
-                               Text="Each logical page visit costs 1, including repeat visits. Assumes one contiguous seek range at average leaf density, rounded up, and one lookup per candidate before residual filtering. Multiple probes, caching, CPU and read-ahead can change the actual plan."/>
+                               Text="Each logical page visit costs 1, including repeat visits. Assumes rounded-up leaf pages per probe at average density and one lookup per candidate before residual filtering. Multiple probes, caching, CPU and read-ahead can change the actual plan."/>
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>

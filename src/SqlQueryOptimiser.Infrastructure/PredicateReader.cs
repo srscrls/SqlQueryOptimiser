@@ -21,7 +21,8 @@ internal sealed class PredicateReader(Func<ColumnReferenceExpression, BoundColum
                 Read(and.SecondExpression);
                 break;
             case BooleanBinaryExpression alternative:
-                Mark(alternative, PredicateKind.Unknown, "OR branches need separate analysis");
+                if (!ReadPoints(alternative))
+                    Mark(alternative, PredicateKind.Unknown, "OR branches need separate analysis");
                 break;
             case BooleanComparisonExpression comparison:
                 Compare(comparison.FirstExpression, comparison.SecondExpression, comparison.ComparisonType);
@@ -37,7 +38,7 @@ internal sealed class PredicateReader(Func<ColumnReferenceExpression, BoundColum
                 Add(between.FirstExpression, PredicateKind.Range, "BETWEEN range", Bound(between.ThirdExpression, BoundKind.LessEqual));
                 break;
             case InPredicate { NotDefined: false, Subquery: null } list when list.Values.All(IsValue):
-                Add(list.Expression, PredicateKind.InList, "IN equality list");
+                if (!ReadPoints(list)) Add(list.Expression, PredicateKind.InList, "IN equality list");
                 break;
             case LikePredicate { NotDefined: false, EscapeExpression: null } like:
                 if (like.SecondExpression is not StringLiteral pattern)
@@ -53,6 +54,44 @@ internal sealed class PredicateReader(Func<ColumnReferenceExpression, BoundColum
                 Mark(expression, PredicateKind.Unknown, "unsupported predicate");
                 break;
         }
+    }
+
+    // Collect the entire disjunction before publishing a bound. A partial OR is not a safe seek.
+    private bool ReadPoints(BooleanExpression expression)
+    {
+        BoundColumn? target = null;
+        var values = new Dictionary<(string Type, string Text), string?>();
+        bool Point(ScalarExpression key, ScalarExpression scalar)
+        {
+            if (Unwrap(key) is not ColumnReferenceExpression column || resolve(column) is not { } bound ||
+                !IsValue(scalar) || (target != null && bound != target)) return false;
+            target = bound;
+            var value = Unwrap(scalar);
+            var literal = Bound(value, BoundKind.Equal)?.Literal;
+            var identity = literal ?? string.Concat(value.ScriptTokenStream.Skip(value.FirstTokenIndex)
+                .Take(value.LastTokenIndex - value.FirstTokenIndex + 1).Select(t => t.Text));
+            values.TryAdd((value.GetType().Name, identity), literal);
+            return true;
+        }
+
+        bool Collect(BooleanExpression term) => term switch
+        {
+            BooleanParenthesisExpression group => Collect(group.Expression),
+            BooleanBinaryExpression { BinaryExpressionType: BooleanBinaryExpressionType.Or } orTerm =>
+                Collect(orTerm.FirstExpression) && Collect(orTerm.SecondExpression),
+            BooleanComparisonExpression { ComparisonType: BooleanComparisonType.Equals } eq =>
+                Point(eq.FirstExpression, eq.SecondExpression) || Point(eq.SecondExpression, eq.FirstExpression),
+            InPredicate { NotDefined: false, Subquery: null } list => list.Values.All(v => Point(list.Expression, v)),
+            _ => false
+        };
+
+        if (!Collect(expression) || target == null) return false;
+        var label = expression is InPredicate ? "IN" : "OR";
+        record(target.Reference, new(target.Name, PredicateKind.InList, $"{label} · {values.Count} equality probes")
+        {
+            Values = values.Values.ToArray()
+        });
+        return true;
     }
 
     private void Compare(ScalarExpression left, ScalarExpression right, BooleanComparisonType op, bool reverse = false)

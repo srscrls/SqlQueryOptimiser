@@ -14,10 +14,56 @@ public class FilterCostTests
 
     private static FilterEstimate Estimate(IndexMetadata[] indexes, params ColumnPredicate[] predicates)
     {
-        var table = new ObjectMetadata(new("T"), ObjectKind.Table, [], indexes, null, 1000);
+        var table = new ObjectMetadata(new("T"), ObjectKind.Table, [], indexes, null, indexes[0].ApproximateRows);
         var columns = predicates.Select(p => p.Column).Append("Payload").Distinct()
             .Select(c => new RequiredColumn(c, new HashSet<ColumnUse> { ColumnUse.Filter })).ToArray();
         return new FilterCostEstimator(new IndexAnalyser()).Estimate(table, new(new(1), columns, []), predicates);
+    }
+
+    [Fact]
+    public void SkewedKeysPaySeparateDescentsAndCanMakeLookupsMoreExpensiveThanScanning()
+    {
+        var primary = Primary with { ApproximateRows = 19246, LeafPages = 1021 };
+        var company = A with { ApproximateRows = 19246, LeafPages = 45,
+            Histogram = [new(79, 67, 0, 0, 0), new(103, 16118, 0, 0, 0)] };
+        var filter = new ColumnPredicate("A", PredicateKind.InList, "IN") { Values = ["103", "79"] };
+        var covering = Estimate([primary, company with { IncludedColumns = ["Payload"] }], filter);
+        Assert.Equal(16185L, covering.OutputRows);
+        var best = covering.Paths[0];
+        Assert.True(best.Seek);
+        Assert.Equal(2, best.Probes);
+        Assert.Equal(41L, best.IndexPages);
+        Assert.Equal(45m, covering.Paths.Single(p => !p.Seek && p.Index == "A").Pages);
+
+        var lookup = Estimate([primary, company], filter);
+        Assert.Equal("PK", lookup.Paths[0].Index);
+        var expensive = lookup.Paths.Single(p => p.Seek);
+        Assert.Equal(16185L, expensive.LookupRows);
+        Assert.Equal(48596m, expensive.Pages);
+        var cost = LookupCost.Create(company, primary, [16118, 67])!;
+        Assert.Equal((Int128)48596, cost.SeekPages(16185));
+    }
+
+    [Fact]
+    public void MissingStatisticsStillShowProbeCountWithoutInventingPages()
+    {
+        var index = A with { AverageRowsPerLeadingValue = null };
+        var result = Estimate([Primary, index], new ColumnPredicate("A", PredicateKind.InList, "IN")
+            { Values = ["1", "2"] });
+        var seek = result.Paths.Single(p => p.Seek);
+        Assert.Equal(2, seek.Probes);
+        Assert.Null(seek.Pages);
+    }
+
+    [Fact]
+    public void ManyDistinctProbesCanLoseToACoveringScan()
+    {
+        var tiny = A with { LeafPages = 3, IncludedColumns = ["Payload"] };
+        var result = Estimate([Primary, tiny], new ColumnPredicate("A", PredicateKind.InList, "IN")
+            { Values = ["1", "2"] });
+        Assert.Equal(3m, result.Paths[0].Pages);
+        Assert.False(result.Paths[0].Seek);
+        Assert.Equal(4m, result.Paths.Single(p => p.Seek).Pages);
     }
 
     [Fact]
