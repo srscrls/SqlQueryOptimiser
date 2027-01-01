@@ -38,7 +38,7 @@ public sealed class LookupCost
     }
 
     // Round up at average leaf density without overflowing a 64-bit product.
-    internal static long RangePages(long rows, long total, long leaves, IReadOnlyList<double>? points = null)
+    public static long RangePages(long rows, long total, long leaves, IReadOnlyList<double>? points = null)
     {
         if (points is not { Count: > 1 })
             return (long)(((Int128)rows * leaves + total - 1) / total);

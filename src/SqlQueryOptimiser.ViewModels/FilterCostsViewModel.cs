@@ -6,6 +6,8 @@ namespace SqlQueryOptimiser.ViewModels;
 
 public sealed record CostRow(IndexCost Cost, bool IsBranch = false)
 {
+    public StatisticsContext? Statistics { get; init; }
+    internal ObjectMetadata? Table { get; init; }
     public bool IsGroup => Cost.Branches.Count > 0;
     public long? MatchedRows => Cost.Intersection?.MatchingRows ?? Cost.Union?.DistinctRows;
     public string DisplayIndex => IsGroup ? $"{Cost.Branches.Count} indexes"
@@ -16,7 +18,9 @@ public sealed record CostRow(IndexCost Cost, bool IsBranch = false)
         foreach (var branch in Cost.Branches)
         {
             // Only the group pays for lookups after matching or deduplicating keys.
-            yield return new(branch with { Lookup = false, LookupRows = 0, LookupPages = 0 }, true);
+            var input = branch with { Lookup = false, LookupRows = 0, LookupPages = 0 };
+            var index = Table?.Indexes.FirstOrDefault(i => i.Name == input.Index);
+            yield return new(input, true) { Statistics = index == null ? null : new(Table!, index, Cost: input) };
         }
     }
     public string Operation => Cost.Access +
@@ -25,6 +29,8 @@ public sealed record CostRow(IndexCost Cost, bool IsBranch = false)
 
 public sealed record PlanRow(JoinStep? Step, IndexCost? Branch = null)
 {
+    public StatisticsContext? Statistics { get; init; }
+    public double? RowsRead => Branch?.RowsRead ?? Step?.RowsRead;
     public bool IsGroup => Step?.Branches.Count > 0;
     public bool IsBranch => Branch != null;
     public string? DisplayIndex => IsGroup ? $"{Step!.Branches.Count} indexes"
@@ -33,16 +39,39 @@ public sealed record PlanRow(JoinStep? Step, IndexCost? Branch = null)
     public double? Rows => IsBranch ? Branch?.RowsRead : Step?.OutputRows;
     public double? Pages => IsBranch ? Branch?.IndexPages : Step?.Pages;
 
-    public static IEnumerable<PlanRow> ForStep(JoinStep step)
+    public static IEnumerable<PlanRow> ForStep(JoinStep step, DependencyAnalysis analysis, FilterEstimate filters)
     {
-        yield return new(step);
-        foreach (var branch in step.Branches) yield return new(null, branch);
+        var table = analysis.Query.ResolvedObjects[step.Reference];
+        var index = table.Indexes.FirstOrDefault(i => i.Name == step.Index);
+        var join = step.ProbeCondition;
+        yield return new(step)
+        {
+            Statistics = index == null ? null : new(table, index, join?.Seeks.GetValueOrDefault(index.Name),
+                step.Path, filters, join, step.Access.Contains("lookup"),
+                join == null ? null : JoinEstimator.RowsPerSource(analysis.Query, join), step)
+        };
+        foreach (var branch in step.Branches)
+        {
+            var input = branch with { Lookup = false, LookupRows = 0, LookupPages = 0 };
+            yield return new(null, branch)
+            {
+                Statistics = new(table, table.Indexes.First(i => i.Name == branch.Index), Cost: input)
+            };
+        }
     }
 }
 
-public sealed record TableCostRow(string Table, string Filters, FilterEstimate Estimate)
+public sealed record TableCostRow(string Table, string Filters, FilterEstimate Estimate, ObjectMetadata? Metadata = null)
 {
-    public IReadOnlyList<CostRow> Paths { get; } = Estimate.Paths.Select(p => new CostRow(p)).ToArray();
+    public IReadOnlyList<CostRow> Paths { get; } = Estimate.Paths.Select(p =>
+    {
+        var index = Metadata?.Indexes.FirstOrDefault(i => i.Name == p.Index);
+        return new CostRow(p)
+        {
+            Table = Metadata,
+            Statistics = index == null ? null : new(Metadata!, index, Cost: p, Filters: Estimate)
+        };
+    }).ToArray();
     public CostRow? Best => Paths.FirstOrDefault(p => p.Cost.Pages != null);
 }
 
@@ -91,7 +120,7 @@ public sealed class FilterCostsViewModel : INotifyPropertyChanged
         Plan = report?.Analysis == null ? new("Analyse a query to compare join orders.", [])
             : costs.Count == 0 ? new("No complete table estimates available.", [])
             : JoinPlanner.Plan(report.Analysis, costs);
-        PlanRows = Plan.Steps.SelectMany(PlanRow.ForStep).ToArray();
+        PlanRows = Plan.Steps.SelectMany(s => PlanRow.ForStep(s, report!.Analysis!, costs[s.Reference])).ToArray();
         PropertyChanged?.Invoke(this, new(nameof(PlanRows)));
         PropertyChanged?.Invoke(this, new(nameof(Plan)));
         PropertyChanged?.Invoke(this, new(nameof(Tables)));
@@ -116,7 +145,7 @@ public sealed class FilterCostsViewModel : INotifyPropertyChanged
             var estimate = estimator.Estimate(table, dependency, filters);
             costs[reference.Id] = estimate;
             yield return new(label, filters.Length == 0 ? "No bound filters" :
-                string.Join(" AND ", filters.Select(f => $"({f.Sql})")), estimate);
+                string.Join(" AND ", filters.Select(f => $"({f.Sql})")), estimate, table);
         }
     }
 }

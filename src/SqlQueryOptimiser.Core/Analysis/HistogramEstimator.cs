@@ -8,7 +8,14 @@ public sealed record SeekBound(BoundKind Kind, string? Literal);
 
 internal static class HistogramEstimator
 {
-    private readonly record struct Position(double Below, double Equal);
+    private readonly record struct Position(double Below, double Equal, HistogramStep? Step = null, bool Boundary = false);
+
+    internal static IReadOnlyList<HistogramStep> MatchingSteps(IndexMetadata index, ColumnPredicate[] predicates)
+    {
+        var steps = index.Histogram.Where(h => h.High != null).ToArray();
+        return predicates.SelectMany(p => p.Values ?? [p.Bound?.Literal])
+            .OfType<string>().Select(value => Locate(steps, value)?.Step).OfType<HistogramStep>().Distinct().ToArray();
+    }
 
     internal static double? EqualityFrequency(IndexMetadata index, string literal) =>
         Locate(index.Histogram.Where(h => h.High != null).ToArray(), literal)?.Equal;
@@ -43,7 +50,9 @@ internal static class HistogramEstimator
         {
             var value = predicates.FirstOrDefault(p => p.Bound is { Kind: BoundKind.Equal, Literal: not null })?.Bound?.Literal;
             if (value != null && Locate(steps, value) is { } hit)
-                return Result(hit.Equal, "Leading-key histogram equality count or average within the matching step.");
+                return Result(hit.Equal, hit.Step == null ? "Outside the histogram bounds."
+                    : hit.Boundary ? $"Histogram boundary {value} uses EQ_ROWS = {hit.Equal:N3}."
+                    : $"Inside the step ending at {hit.Step.High}, min(RANGE_ROWS, AVG_RANGE_ROWS) = {hit.Equal:N3}.");
             return average is > 0 ? Result(Math.Max(1, average.Value), "Average frequency across distinct leading-key values.") : null;
         }
 
@@ -93,7 +102,7 @@ internal static class HistogramEstimator
             return Result(Math.Max(0, width * frequency),
                 "Unknown bounds. Uses average interval width for two ordered cutoffs and average key frequency.");
         }
-        return Result(Math.Max(0, upper - lower), "Leading-key histogram range. Partial steps assume uniform distribution.");
+        return Result(Math.Max(0, upper - lower), $"Leading-key histogram range. Upper cumulative {upper:N3} − lower {lower:N3}. Partial steps assume uniform distribution.");
     }
 
     private static double Distance(decimal high, decimal low) =>
@@ -108,7 +117,7 @@ internal static class HistogramEstimator
         {
             foreach (var step in steps)
             {
-                if (step.High as string == literal) return new(prior + step.Range, step.Equal);
+                if (step.High as string == literal) return new(prior + step.Range, step.Equal, step, true);
                 prior += step.Range + step.Equal;
             }
             return null;
@@ -136,7 +145,7 @@ internal static class HistogramEstimator
             }
             else return null;
 
-            if (value == high) return new(prior + step.Range, step.Equal);
+            if (value == high) return new(prior + step.Range, step.Equal, step, true);
             if (value < high)
             {
                 if (previous is not decimal low) return new(0, 0);
@@ -148,7 +157,7 @@ internal static class HistogramEstimator
                     ? step.Range * (offset - 1) / (span - 1)
                     : step.Range * (offset / span) - equal / 2;
                 below = Math.Clamp(below, 0, step.Range - equal);
-                return new(prior + below, equal);
+                return new(prior + below, equal, step);
             }
             previous = high;
             prior += step.Range + step.Equal;

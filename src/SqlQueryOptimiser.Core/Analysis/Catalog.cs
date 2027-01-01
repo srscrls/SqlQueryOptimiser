@@ -8,7 +8,15 @@ public enum ObjectKind
     Table, View, ScalarFunction, InlineTableValuedFunction, MultiStatementTableValuedFunction
 }
 
-public sealed record ColumnMetadata(string Name, string SqlType, bool IsNullable);
+public sealed record ColumnMetadata(string Name, string SqlType, bool IsNullable)
+{
+    public int? MaxBytes { get; init; }
+}
+
+public sealed record StatisticsSnapshot(DateTime? Updated, long? Rows, long? Sampled, long? Modifications)
+{
+    public double? SamplePercent => Rows > 0 ? 100d * Sampled / Rows : null;
+}
 
 public sealed record IndexKey(string Column, bool Descending = false);
 
@@ -26,6 +34,7 @@ public sealed record IndexMetadata(
     int? Depth = null,
     double? AverageRowsPerLeadingValue = null)
 {
+    public StatisticsSnapshot? Statistics { get; init; }
     public IReadOnlyList<HistogramStep> Histogram { get; init; } = [];
     public int? IntermediateLevels => Depth is > 0 ? Math.Max(Depth.Value - 2, 0) : null;
 }

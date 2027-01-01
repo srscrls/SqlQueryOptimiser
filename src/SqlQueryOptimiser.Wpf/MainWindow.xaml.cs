@@ -21,6 +21,12 @@ public partial class MainWindow : Window
         Closed += (_, _) => viewModel.Cancel();
     }
 
+    private void OpenStatistics(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: StatisticsContext context })
+            new StatisticsWindow { Owner = this, DataContext = new StatisticsViewModel(context) }.ShowDialog();
+    }
+
     private void OpenEstimate(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { DataContext: IndexRow { OpenEstimate: { } create } })

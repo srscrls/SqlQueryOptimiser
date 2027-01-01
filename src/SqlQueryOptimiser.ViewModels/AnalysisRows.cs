@@ -23,6 +23,7 @@ public sealed record IndexRow(string Name, string Type, string Keys, string Incl
     public bool IsBranch { get; init; }
     public string DisplayIndex => IsGroup ? $"{Branches.Count} indexes" : IsBranch ? $"    ↳  {Name}" : Name;
     public string DisplayState => Status is "Disabled" or "Filtered" ? Status : State;
+    public StatisticsContext? Statistics { get; init; }
     public double? EstimatedPages { get; init; }
     public double? ProbeRows { get; init; }
     public Func<TippingPointViewModel>? OpenEstimate { get; init; }
@@ -131,6 +132,7 @@ internal static class AnalysisRows
             assessment?.Potential.ToString() ?? "Unknown", assessment?.Reason ?? "No predicate analysis available.",
             index.ApproximateRows, index.UsedBytes, index.IsUnique, index.LeafPages, index.IntermediateLevels, index.Depth)
         {
+            Statistics = new(table, index, assessment, Lookup: covering == "No"),
             Assessment = assessment,
             OpenEstimate = covering == "No" && clustered != null && index.TypeDescription == "NONCLUSTERED"
                 && assessment?.Potential is SeekPotential.Yes or SeekPotential.Conditional

@@ -1,0 +1,60 @@
+<Window x:Class="SqlQueryOptimiser.Wpf.StatisticsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Index statistics" Width="930" Height="620" MinWidth="650" MinHeight="420"
+        WindowStartupLocation="CenterOwner" Background="#F1F5F8" Foreground="#172E43"
+        FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True">
+    <Window.Resources>
+        <Style TargetType="TabItem">
+            <Setter Property="Padding" Value="14,8"/>
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Padding" Value="18"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="FontFamily" Value="Consolas"/>
+        </Style>
+    </Window.Resources>
+    <DockPanel Margin="18">
+        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,16">
+            <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontSize="19" FontWeight="SemiBold"/>
+            <TextBlock Text="{Binding Overview}" TextWrapping="Wrap" Margin="0,8,0,4"/>
+            <TextBlock Text="{Binding Sampling}" TextWrapping="Wrap" Foreground="#346275"/>
+        </StackPanel>
+        <Button DockPanel.Dock="Bottom" IsCancel="True" HorizontalAlignment="Right" Content="Close" Margin="0,12,0,0" Padding="20,5"/>
+        <TabControl>
+            <TabItem Header="Histogram">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="{Binding HistogramCaption}" Margin="10" Foreground="#346275"/>
+                    <DataGrid ItemsSource="{Binding Histogram}" AutoGenerateColumns="False" IsReadOnly="True"
+                              HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#DFE8EC"
+                              BorderThickness="0" Background="White" RowHeight="28" CanUserSortColumns="False">
+                        <DataGrid.RowStyle>
+                            <Style TargetType="DataGridRow">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Matched}" Value="True">
+                                        <Setter Property="Background" Value="#CEF1E7"/>
+                                        <Setter Property="FontWeight" Value="SemiBold"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGrid.RowStyle>
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="#" Binding="{Binding Number}" Width="46"/>
+                            <DataGridTextColumn Header="Range high key" Binding="{Binding Step.High, TargetNullValue=NULL}" Width="2*" MinWidth="148"/>
+                            <DataGridTextColumn Header="Range rows" Binding="{Binding Step.Range, StringFormat=N3}" Width="*" MinWidth="110"/>
+                            <DataGridTextColumn Header="Equal rows" Binding="{Binding Step.Equal, StringFormat=N3}" Width="*" MinWidth="100"/>
+                            <DataGridTextColumn Header="Distinct range" Binding="{Binding Step.Distinct, StringFormat=N0}" Width="*" MinWidth="116"/>
+                            <DataGridTextColumn Header="Avg. range rows" Binding="{Binding Step.Average, StringFormat=N3}" Width="*" MinWidth="125"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+            <TabItem Header="Density"><TextBox Text="{Binding Density, Mode=OneWay}"/></TabItem>
+            <TabItem Header="Row calculation"><TextBox Text="{Binding RowCalculation, Mode=OneWay}"/></TabItem>
+            <TabItem Header="Page calculation"><TextBox Text="{Binding PageCalculation, Mode=OneWay}"/></TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>

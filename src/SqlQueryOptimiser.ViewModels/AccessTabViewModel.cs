@@ -87,6 +87,7 @@ public sealed class AccessTabViewModel : INotifyPropertyChanged
             var seeks = costs?.Paths.Where(p => p.Seek && p.Branches.Count == 0)
                 .ToDictionary(p => p.Index, p => (double?)p.Pages);
             var clustered = table.Indexes.FirstOrDefault(i => i.TypeDescription == "CLUSTERED" && !i.IsDisabled);
+            var output = uncertain || !joins ? null : JoinEstimator.RowsPerSource(query, item);
             var indexes = table.Indexes.Select(i =>
             {
                 var row = AnalysisRows.Describe(table, i, dependency, uncertain);
@@ -94,7 +95,13 @@ public sealed class AccessTabViewModel : INotifyPropertyChanged
                 var pages = joins
                     ? JoinEstimator.SeekPages(i, table.ApproximateTableRows, rows, row.Rank == 1, clustered)
                     : seeks?.GetValueOrDefault(i.Name);
-                return row with { ProbeRows = rows, EstimatedPages = row.Rank < 2 ? pages : null };
+                var cost = costs?.Paths.FirstOrDefault(p => p.Index == i.Name && p.Seek == (row.Rank < 2));
+                return row with
+                {
+                    ProbeRows = rows, EstimatedPages = row.Rank < 2 ? pages : null,
+                    Statistics = new(table, i, row.Assessment, cost, costs, joins && !uncertain ? item : null,
+                        row.Rank is 1 or 3, output)
+                };
             }).ToArray();
             var estimate = indexes.Where(i => i.ExpectedRows != null)
                 .OrderByDescending(i => i.Assessment?.UniquePoint).FirstOrDefault()?.ExpectedRows;
@@ -112,6 +119,8 @@ public sealed class AccessTabViewModel : INotifyPropertyChanged
                         State = row.Operation, EstimatedPages = (double?)p.Pages,
                         Branches = p.Union!.Branches.Select(branch => byName[branch.Index] with
                         {
+                            Statistics = new(table, table.Indexes.First(i => i.Name == branch.Index),
+                                Cost: branch with { Lookup = false, LookupRows = 0, LookupPages = 0 }),
                             IsBranch = true, EstimatedPages = branch.IndexPages, State = "Seek", Seek = "Yes", Missing = "", Covering = "—",
                             SeekReason = $"Union input · {branch.IndexPages:N0} estimated page visits",
                             Assessment = new(SeekPotential.Yes, "Union input") { EstimatedRows = branch.RowsRead }
@@ -130,7 +139,7 @@ public sealed class AccessTabViewModel : INotifyPropertyChanged
                 item.Sql, string.Join(", ", item.Predicates.Select(p => p.Detail).Distinct()), source,
                 item.Join?.ToString().ToUpperInvariant(), estimate, table.ApproximateTableRows, indexes)
             {
-                RowsPerSource = uncertain || !joins ? null : JoinEstimator.RowsPerSource(query, item)
+                RowsPerSource = output
             };
         }
     }

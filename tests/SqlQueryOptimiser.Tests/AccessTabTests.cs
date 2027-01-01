@@ -134,6 +134,9 @@ public class AccessTabTests : IObjectCatalog
         var vm = new FilterCostsViewModel();
         vm.Load(report with { Analysis = report.Analysis with { Query = query with { ResolvedObjects = tables } } });
         Assert.Equal(7d, vm.Plan.Steps.Last().OutputRows, 5);
+        var details = new StatisticsViewModel(vm.PlanRows.Last().Statistics!);
+        Assert.Contains("per probe   7", details.RowCalculation);
+        Assert.Contains("literal 3", details.RowCalculation);
     }
 
     [Fact]

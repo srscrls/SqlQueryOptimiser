@@ -44,8 +44,8 @@ public sealed class IndexUnionEstimator(FilterCostEstimator estimator)
                 Add(candidates.Select(c => c.First(Covers)).ToArray(), false);
         }
 
-        return new(count, ordinary.OutputRows, paths.OrderBy(p => p.Pages == null).ThenBy(p => p.Pages)
-            .ThenBy(p => p.Lookup).ToArray());
+        return ordinary with { Paths = paths.OrderBy(p => p.Pages == null).ThenBy(p => p.Pages)
+            .ThenBy(p => p.Lookup).ToArray() };
 
         void Add(IndexCost[] chosen, bool lookup)
         {

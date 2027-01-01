@@ -4,6 +4,7 @@ public enum SeekPotential { Yes, No, Conditional, Unknown }
 
 public sealed record SeekAssessment(SeekPotential Potential, string Reason)
 {
+    public IReadOnlyList<HistogramStep> MatchingSteps { get; init; } = [];
     public string? EstimateDetail { get; init; }
     public bool UniquePoint { get; init; }
     public long? EstimatedRows { get; init; }
@@ -103,6 +104,7 @@ public sealed class IndexAnalyser : IIndexAnalyser
         {
             KeyPotential = keys,
             PointRows = points,
+            MatchingSteps = HistogramEstimator.MatchingSteps(index, leading),
             ProbeCount = leading is [{ Values: { Count: > 0 } list }] ? list.Count : 1,
             UniquePoint = uniquePoint,
             EstimateDetail = estimate?.Detail,

@@ -207,6 +207,19 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+        <DataTemplate x:Key="StatisticsButton">
+            <Button Content="Details" Padding="8,2" Margin="3,2" MinWidth="0" Click="OpenStatistics" Tag="{Binding Statistics}">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Statistics}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+            </Button>
+        </DataTemplate>
         <DataTemplate x:Key="AccessIndexes">
             <DockPanel Background="White">
                 <DockPanel DockPanel.Dock="Top" Margin="12,8">
@@ -218,6 +231,7 @@
                 <DataGrid ItemsSource="{Binding Indexes}" RowStyle="{StaticResource GroupedAccessRow}" CanUserSortColumns="False">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="Index" Binding="{Binding DisplayIndex}" Width="Auto"/>
+                        <DataGridTemplateColumn Header="Statistics" CellTemplate="{StaticResource StatisticsButton}" Width="Auto"/>
                         <DataGridTextColumn Header="Key columns" Binding="{Binding Keys}" Width="Auto"/>
                         <DataGridTextColumn Header="State" Binding="{Binding DisplayState}" Width="Auto"/>
                         <DataGridTextColumn Header="Seek potential" Binding="{Binding Seek}" Width="Auto"/>
@@ -337,6 +351,7 @@
                             <DataGrid ItemsSource="{Binding Indexes}" FrozenColumnCount="1" RowHeight="NaN" MinRowHeight="31">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Index" Binding="{Binding Name}" Width="Auto" MinWidth="98"/>
+                                    <DataGridTemplateColumn Header="Statistics" CellTemplate="{StaticResource StatisticsButton}" Width="Auto"/>
                                     <DataGridTextColumn Header="Key columns" Binding="{Binding Keys}" Width="Auto" MinWidth="136"/>
                                     <DataGridTextColumn Header="State" Binding="{Binding State}" Width="Auto" MinWidth="82"/>
                                     <DataGridTemplateColumn Header="Tipping point" Width="Auto">
@@ -506,6 +521,7 @@
                             <DataGrid ItemsSource="{Binding Paths}" RowStyle="{StaticResource GroupedAccessRow}" CanUserSortColumns="False" FrozenColumnCount="1">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Index" Binding="{Binding DisplayIndex, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
+                                    <DataGridTemplateColumn Header="Statistics" CellTemplate="{StaticResource StatisticsButton}" Width="Auto"/>
                                     <DataGridTextColumn Header="Access" Binding="{Binding Operation, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
                                     <DataGridTextColumn Header="Total pages ↑" Binding="{Binding Cost.Pages, StringFormat=N0, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
                                     <DataGridTextColumn Header="Seek probes" Binding="{Binding Cost.Probes, StringFormat=N0, TargetNullValue=—}" Width="Auto"/>
@@ -560,6 +576,7 @@
                                        Text="{Binding Selected.RowsPerSource, StringFormat='Est. output per source row before filters   {0:N2}', TargetNullValue='Output estimate unavailable'}"/>
                             <DataGrid ItemsSource="{Binding Indexes}" CanUserSortColumns="False">
                                 <DataGrid.Columns>
+                                    <DataGridTemplateColumn Header="Statistics" CellTemplate="{StaticResource StatisticsButton}" Width="Auto"/>
                                     <DataGridTextColumn Header="Index" Binding="{Binding Name}" Width="Auto" MaxWidth="238">
                                         <DataGridTextColumn.ElementStyle>
                                             <Style TargetType="TextBlock">
@@ -594,7 +611,7 @@
                     <DockPanel DataContext="{Binding FilterCosts}" Background="White">
                         <TextBlock DockPanel.Dock="Top" Margin="12,10" Text="{Binding Plan.Summary}" FontWeight="SemiBold" TextWrapping="Wrap"/>
                         <TextBlock DockPanel.Dock="Bottom" Margin="12,8" Foreground="#346275" TextWrapping="Wrap"
-                                   Text="Indented seeks are inputs to the intersection or union above. Step totals already include their page reads. The plan ignores SQL hints and assumes an in-memory hash."/>
+                                   Text="Indented seeks are inputs to the intersection or union above. Step totals already include their page reads. Equal page costs favour smaller peak hash builds, then less row work. Peak is the largest individual hash estimate, excluding concurrent grants and spills."/>
                         <DataGrid ItemsSource="{Binding PlanRows}" RowStyle="{StaticResource GroupedAccessRow}" CanUserSortColumns="False">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="Step" Binding="{Binding Step.Number, FallbackValue=''}" Width="Auto"/>
@@ -602,6 +619,10 @@
                                 <DataGridTextColumn Header="Method" Binding="{Binding Step.Algorithm, FallbackValue=''}" Width="Auto"/>
                                 <DataGridTextColumn Header="Index" Binding="{Binding DisplayIndex}" Width="Auto"/>
                                 <DataGridTextColumn Header="Access" Binding="{Binding Access}" Width="Auto"/>
+                                <DataGridTemplateColumn Header="Statistics" CellTemplate="{StaticResource StatisticsButton}" Width="Auto"/>
+                                <DataGridTextColumn Header="Est. rows read" Binding="{Binding RowsRead, StringFormat=N2, TargetNullValue=—}" Width="Auto"/>
+                                <DataGridTextColumn Header="Build rows" Binding="{Binding Step.Build.Rows, StringFormat=N0, FallbackValue=—}" Width="Auto"/>
+                                <DataGridTextColumn Header="Hash KiB" Binding="{Binding Step.Build.KiB, StringFormat=N2, FallbackValue=—}" Width="Auto"/>
                                 <DataGridTextColumn Header="Est. output" Binding="{Binding Rows, StringFormat=N2, TargetNullValue=—}" Width="Auto"/>
                                 <DataGridTextColumn Header="Step pages" Binding="{Binding Pages, StringFormat=N2, TargetNullValue=—}" Width="Auto"/>
                                 <DataGridTextColumn Header="Loops pages" Binding="{Binding Step.LoopPages, StringFormat=N2, TargetNullValue=—, FallbackValue=''}" Width="Auto"/>

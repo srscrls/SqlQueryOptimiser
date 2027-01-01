@@ -3,6 +3,7 @@ namespace SqlQueryOptimiser.Core.Analysis;
 public sealed record IndexCost(string Index, bool Seek, bool Lookup, bool Heap,
     long? RowsRead, long? LookupRows, long? IndexPages, decimal? LookupPages)
 {
+    public SeekAssessment? Assessment { get; init; }
     public int? Probes { get; init; }
     public IndexUnion? Union { get; init; }
     public IndexIntersection? Intersection { get; init; }
@@ -14,6 +15,7 @@ public sealed record IndexCost(string Index, bool Seek, bool Lookup, bool Heap,
 
 public sealed record FilterEstimate(long? TableRows, long? OutputRows, IReadOnlyList<IndexCost> Paths)
 {
+    public IReadOnlyDictionary<string, long?> PredicateRows { get; init; } = new Dictionary<string, long?>();
     public bool HasSeekPair { get; init; }
 }
 
@@ -94,7 +96,7 @@ public sealed class FilterCostEstimator(IIndexAnalyser analyser)
                 pages = leaves + (long)probes * (index.Depth.Value - 1);
             }
             var path = new IndexCost(index.Name, true, lookup, heap, read, lookupRows, pages, LookupPages(lookupRows))
-                { Probes = probes };
+                { Probes = probes, Assessment = seek };
             paths.Add(path);
             if (index.TypeDescription == "NONCLUSTERED" && pages != null && orColumns == null && groups.Count > 1)
                 inputs.Add(new(index.OrderedKeys[0].Column, path, missing));
@@ -124,7 +126,7 @@ public sealed class FilterCostEstimator(IIndexAnalyser analyser)
         }
         return new(count, Rows(groups.Keys), paths.OrderBy(p => p.Pages == null).ThenBy(p => p.Pages)
             .ThenBy(p => p.Intersection != null).ThenBy(p => p.Lookup)
-            .ThenByDescending(p => p.Seek).ThenBy(p => p.Index).ToArray()) { HasSeekPair = hasSeekPair };
+            .ThenByDescending(p => p.Seek).ThenBy(p => p.Index).ToArray()) { HasSeekPair = hasSeekPair, PredicateRows = estimates };
     }
 
     private static IEnumerable<(SeekInput, SeekInput)> Pairs(List<SeekInput> inputs)

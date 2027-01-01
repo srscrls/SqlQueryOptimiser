@@ -91,6 +91,18 @@ The index grid estimates whether a predicate can supply search bounds on a rowst
 
 These are syntactic estimates. Implicit type conversions, collation, computed columns, parameter values and SQL Server rewrites can change the actual access path. Simple aliases pass through to their source columns. Complex expressions and outer joins may remain unknown.
 
+## Join memory and row work
+
+**Join plan** minimises estimated logical pages. For equal page counts it favours the smaller peak hash build, then fewer rows of work (access rows plus the driving rows processed by each join). Remaining ties retain the first candidate in query traversal order. **Est. rows read** counts rows visited by the access path, including repeated probes. **Est. output** counts rows passed to the next step. Branches are already counted in grouped totals.
+
+The hash estimate assumes the accumulated left input builds a serial in-memory hash table. It uses the projected columns and keys still needed for joins. Widths use declared maximum bytes, with a 24-byte placeholder for unbounded types. Each nonempty build costs 8 KiB plus the rounded-up build row count multiplied by the payload width, 16 bytes of entry overhead and 8 bytes for a bucket. Peak means the largest individual build. Concurrent builds, spills, other operators and SQL Server memory grant policies are outside this estimate. A cheaper page plan can still take longer.
+
+## Index statistics
+
+Choose **Details** beside a physical index in **Columns and indexes**, **Filters**, **Filter costs**, **Joins** or **Join plan**. For an intersection or union, open the individual branches. The window uses the analysis snapshot. It shows sample size, update time, modifications, matching histogram steps and leading-key density derived from non-null histogram values. Permissions and server support can limit the available information.
+
+**Row calculation** distinguishes rows visited per seek from join output. **Page calculation** shows the descent, leaf reads, lookup pages and any repeated probes. The Joins grid uses average probes. A specific join plan can use a known source literal instead. A dash indicates an unavailable estimate.
+
 ## Index intersections for AND filters
 
 For conditions such as `WHERE a.Region = 3 AND a.Status = 7`, **Filter costs** compares pairs of nonclustered seeks on different leading columns with individual seeks and scans. Each pair appears as one group with two indented inputs. **Rows read** adds both input counts. **Matched rows** estimates how many rows survive the intersection and any predicates available in the two indexes. Only those rows need lookups if the combined columns do not cover the query. Filters that require the lookup can further reduce the final result.

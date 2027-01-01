@@ -92,7 +92,10 @@ public sealed class SqlObjectCatalog(IDbConnectionFactory connections) : IObject
         await reader.NextResultAsync(token);
         var columns = new List<ColumnMetadata>();
         while (await reader.ReadAsync(token))
-            columns.Add(new(reader.GetString(0), reader.GetString(1), reader.GetBoolean(2)));
+            columns.Add(new(reader.GetString(0), reader.GetString(1), reader.GetBoolean(2))
+            {
+                MaxBytes = reader.FieldCount > 3 ? reader.GetInt32(3) : null
+            });
 
         await reader.NextResultAsync(token);
         var indexes = new List<IndexMetadata>();
@@ -109,7 +112,14 @@ public sealed class SqlObjectCatalog(IDbConnectionFactory connections) : IObject
                 reader.IsDBNull(10) ? null : reader.GetInt64(10),
                 reader.IsDBNull(11) ? null : checked(reader.GetInt64(11) * 8192L),
                 reader.IsDBNull(12) ? null : reader.GetInt64(12),
-                reader.IsDBNull(13) ? null : reader.GetInt32(13)) { Histogram = histograms[id] });
+                reader.IsDBNull(13) ? null : reader.GetInt32(13))
+            {
+                Histogram = histograms[id],
+                Statistics = reader.FieldCount > 17 && !reader.IsDBNull(15)
+                    ? new(reader.IsDBNull(14) ? null : reader.GetDateTime(14), reader.GetInt64(15),
+                        reader.IsDBNull(16) ? null : reader.GetInt64(16),
+                        reader.IsDBNull(17) ? null : reader.GetInt64(17)) : null
+            });
             do
             {
                 if (!reader.IsDBNull(6))
@@ -199,7 +209,7 @@ public sealed class SqlObjectCatalog(IDbConnectionFactory connections) : IObject
                     ELSE CONVERT(varchar(10), c.max_length / CASE WHEN t.name IN ('nvarchar','nchar') THEN 2 ELSE 1 END) END, ')')
             WHEN t.name IN ('decimal','numeric') THEN CONCAT(t.name, '(', c.precision, ',', c.scale, ')')
             WHEN t.name IN ('datetime2','datetimeoffset','time') THEN CONCAT(t.name, '(', c.scale, ')')
-            ELSE t.name END, c.is_nullable
+            ELSE t.name END, c.is_nullable, CONVERT(int, c.max_length)
         FROM sys.columns c JOIN sys.types t ON c.user_type_id = t.user_type_id
         WHERE c.object_id = @id ORDER BY c.column_id;
 
@@ -210,7 +220,9 @@ public sealed class SqlObjectCatalog(IDbConnectionFactory connections) : IObject
                c.name, ic.is_included_column, ic.key_ordinal, ic.is_descending_key,
                stats.approx_rows, stats.used_pages,
                CASE WHEN i.type IN (1, 2) AND i.is_disabled = 0 THEN stats.leaf_pages END, d.levels
+               {(histogram ? ", sp.last_updated, sp.rows, sp.rows_sampled, sp.modification_counter" : "")}
         FROM sys.indexes i
+        {(histogram ? "OUTER APPLY sys.dm_db_stats_properties(i.object_id, i.index_id) sp" : "")}
         LEFT JOIN @depth d ON d.index_id = i.index_id
         LEFT JOIN ({statistics}) stats ON stats.index_id = i.index_id
         LEFT JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id

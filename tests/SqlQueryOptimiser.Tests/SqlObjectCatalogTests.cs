@@ -28,8 +28,10 @@ public class SqlObjectCatalogTests
     public async Task MapsLargeTablesAndGroupsCompositeIndexes()
     {
         var indexes = Table(typeof(int), typeof(string), typeof(string), typeof(bool), typeof(string),
-            typeof(bool), typeof(string), typeof(bool), typeof(byte), typeof(bool), typeof(long), typeof(long), typeof(long), typeof(int));
-        indexes.Rows.Add(1, "PK", "CLUSTERED", true, null, false, "Id", false, 1, false, 5_000_000_000, 3_000_000_000, 2_900_000_000, 4);
+            typeof(bool), typeof(string), typeof(bool), typeof(byte), typeof(bool), typeof(long), typeof(long), typeof(long), typeof(int),
+            typeof(DateTime), typeof(long), typeof(long), typeof(long));
+        indexes.Rows.Add(1, "PK", "CLUSTERED", true, null, false, "Id", false, 1, false, 5_000_000_000, 3_000_000_000, 2_900_000_000, 4,
+            new DateTime(2025, 3, 2), 5_000_000_000, 500_000_000, 37);
         indexes.Rows.Add(2, "IX", "NONCLUSTERED", false, "Id > 0", true, "Notes", true, 0, false);
         indexes.Rows.Add(2, "IX", "NONCLUSTERED", false, "Id > 0", true, "Price", false, 1, true);
         indexes.Rows.Add(2, "IX", "NONCLUSTERED", false, "Id > 0", true, "Id", false, 2, false);
@@ -45,6 +47,8 @@ public class SqlObjectCatalogTests
         Assert.Equal(2, result.Indexes.Count);
         Assert.True(result.Indexes[0].IsUnique);
         Assert.Equal(1d, result.Indexes[0].AverageRowsPerLeadingValue);
+        Assert.Equal(new StatisticsSnapshot(new(2025, 3, 2), 5_000_000_000, 500_000_000, 37), result.Indexes[0].Statistics);
+        Assert.Null(result.Indexes[1].Statistics);
         Assert.Equal(5_000_000_000, result.Indexes[0].ApproximateRows);
         Assert.Equal(3_000_000_000L * 8192, result.Indexes[0].UsedBytes);
         Assert.Equal(2_900_000_000, result.Indexes[0].LeafPages);
