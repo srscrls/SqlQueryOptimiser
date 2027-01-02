@@ -12,6 +12,17 @@ public sealed class QueryBlocksViewModel : INotifyPropertyChanged
     public IMaterialisationPlan? Materialisation { get; private set; }
     public string MaterialisationMessage { get; private set; } = "Analyse a SELECT to see staging options.";
     public string Preview { get; private set; } = "";
+    public StrategyEstimate? Strategy
+    {
+        get;
+        set
+        {
+            if (ReferenceEquals(field, value)) return;
+            field = value;
+            PropertyChanged?.Invoke(this, new(nameof(Strategy)));
+        }
+    }
+
     public QueryBlock? Selected
     {
         get => selected;
@@ -21,6 +32,7 @@ public sealed class QueryBlocksViewModel : INotifyPropertyChanged
             selected = value;
             PropertyChanged?.Invoke(this, new(nameof(Selected)));
             PropertyChanged?.Invoke(this, new(nameof(Details)));
+            Strategy = value?.Strategies.FirstOrDefault(s => s.Available);
         }
     }
 

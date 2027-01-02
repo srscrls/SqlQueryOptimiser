@@ -24,8 +24,11 @@ public sealed class ScriptDomQueryBlockAnalyser(StringComparer? identifierCompar
             report = (planner ?? new SqlMaterialisationPlanner(comparer)).Plan(query, report);
         if (blocks.Count == 2 && refs.Length == query.References.Count &&
             refs.All(r => query.ResolvedObjects.GetValueOrDefault(r.Id)?.Kind == ObjectKind.Table))
-            return BlockRewriter.TryRewrite(query, select, mapping, report, comparer);
-        return query with { Blocks = report };
+        {
+            var rewritten = BlockRewriter.TryRewrite(query, select, mapping, report, comparer);
+            return rewritten with { Blocks = BlockStrategyPlanner.Add(query, rewritten.Blocks, comparer) };
+        }
+        return query with { Blocks = BlockStrategyPlanner.Add(query, report, comparer) };
     }
 
     private sealed record Source(BlockInput Input, IReadOnlyList<BlockColumn> Columns,
@@ -273,7 +276,7 @@ public sealed class ScriptDomQueryBlockAnalyser(StringComparer? identifierCompar
                     [string.Join(".", new[] { table.Name.Schema, table.Name.Name, c.Name }.Where(n => n != null))], distinct)
                     { MaxBytes = c.MaxBytes };
             }).ToArray();
-            return new(new(alias, table.Name.Name, null, rows), columns, key, reference, table);
+            return new(new BlockInput(alias, table.Name.Name, null, rows) { Reference = reference.Id }, columns, key, reference, table);
         }
 
         private long? Filter(Scope scope, long? rows, BooleanExpression? where)

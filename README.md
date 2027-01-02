@@ -86,6 +86,16 @@ The grid describes the query before block rewrites. Input rows follow the FROM c
 
 **Rewrite** shows the SQL produced by the block analyser. A single-use CTE or derived table projecting direct columns from one base table can be flattened into a simple outer SELECT with optional inner joins. A comparison on a grouping key can also be copied below a simple GROUP BY while retaining the original predicate. Repeated references, correlation, outer joins, row limits, windows and set operations prevent these rewrites. Remaining boundaries suppress whole-query join ordering and page totals. **Optimised SQL** and **Compare** can still use a supported rewrite. No temporary tables or indexes are created by block analysis.
 
+### Ranking intermediate blocks
+
+In **Query blocks**, select a CTE, derived table, scalar, IN, EXISTS or APPLY block and open **Strategies**. Select a row to see the full SQL. **Comparison → Compare selected strategy** executes the original followed by that alternative. The main SELECT and individual set branches are structural rows. Plans change one intermediate boundary at a time. The full **Materialisation** tab remains a separate option.
+
+- **Inline** uses a direct rewrite or substitutes the CTE at its references where supported. An unchanged SELECT leaves unnesting to SQL Server. The cost assumes each consumer can use its own eligible filter.
+- **Preserve** adds `TOP (9223372036854775807)` inside the chosen block. A supported single-consumer filter is copied below TOP. The preview adds no ordering or forced sort. This technique can inhibit unnesting. It guarantees neither storage nor reuse.
+- **Materialise** loads one local temporary table, optionally builds a clustered index, then reuses the result. Other CTE definitions stay available to the load and the final SELECT.
+
+Ranks use local page equivalents. Reads and writes have equal weight. Inline and preserve pay for source access per reference. For a staged result of P pages used N times, the estimate adds P load writes and N × P scan reads to one source access. A clustered build adds P reads, P writes and P × log₂(max(1, rows)) / 16 units of sort work. The sort weight is a heuristic. Memory shows the larger estimated grouping or index-build footprint in KB, separately from the score. No memory grant or spill is assumed. These estimates exclude downstream joins, actual caching and optimiser-selected spools. Source costs use available index estimates or scan sizes. Missing costs and unavailable alternatives have no rank. Equal scores share a rank. Do not sum nested block scores.
+
 ## Temporary tables and CROSS APPLY
 
 **Materialisation** previews an optional alternative for a single SELECT. Analysis does not execute the script. Supported nonrecursive CTEs, derived tables and independent scalar, IN and EXISTS subqueries load into local temporary tables in dependency order. Repeated CTE references share a load. Simple single-consumer comparisons can also filter the load. For eligible CROSS APPLY projections, equality correlations become INNER JOIN conditions and local predicates stay on the right. Review the direct join in **Optimised SQL** or the staged join in **Materialisation**.

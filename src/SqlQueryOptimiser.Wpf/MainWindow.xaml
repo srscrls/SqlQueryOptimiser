@@ -752,6 +752,7 @@
                                 <DataGridTextColumn Header="Parent" Binding="{Binding ParentId}"/>
                                 <DataGridTextColumn Header="Kind" Binding="{Binding Kind}"/>
                                 <DataGridTextColumn Header="Block" Binding="{Binding Name}"/>
+                                <DataGridTextColumn Header="Lowest cost" Binding="{Binding BestStrategy}"/>
                                 <DataGridTextColumn Header="Uses" Binding="{Binding References}"/>
                                 <DataGridTextColumn Header="Correlated" Binding="{Binding Correlated}"/>
                                 <DataGridTextColumn Header="Input" Binding="{Binding InputRows, StringFormat=N0}"/>
@@ -763,6 +764,32 @@
                         </DataGrid>
                         <TextBlock Grid.Row="2" Text="{Binding Details}" Margin="0,7" TextWrapping="Wrap"/>
                         <TabControl Grid.Row="3">
+                            <TabItem Header="Strategies">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*"/>
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Margin="4" TextWrapping="Wrap" Foreground="#476273"
+                                               Text="Select an intermediate block. Local cost = reads + writes + sort in page equivalents. Ties share a rank. Compare the selected strategy on the Comparison tab."/>
+                                    <DataGrid Grid.Row="1" ItemsSource="{Binding Selected.Strategies}" SelectedItem="{Binding Strategy, Mode=TwoWay}">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Rank" Binding="{Binding Rank}"/>
+                                            <DataGridTextColumn Header="Strategy" Binding="{Binding Strategy}"/>
+                                            <DataGridTextColumn Header="Cost" Binding="{Binding Cost, StringFormat=N2}"/>
+                                            <DataGridTextColumn Header="Reads" Binding="{Binding Reads, StringFormat=N2}"/>
+                                            <DataGridTextColumn Header="Writes" Binding="{Binding Writes, StringFormat=N2}"/>
+                                            <DataGridTextColumn Header="Sort" Binding="{Binding SortWork, StringFormat=N2}"/>
+                                            <DataGridTextColumn Header="Memory KB" Binding="{Binding MemoryKb, StringFormat=N0}"/>
+                                            <DataGridTextColumn Header="Available" Binding="{Binding Available}"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                    <TextBlock Grid.Row="2" Margin="4" TextWrapping="Wrap" Text="{Binding Strategy.Explanation}"/>
+                                    <TextBox Grid.Row="3" Style="{StaticResource Preview}" Text="{Binding Strategy.Sql, Mode=OneWay}"/>
+                                </Grid>
+                            </TabItem>
                             <TabItem Header="Output columns">
                                 <DataGrid ItemsSource="{Binding Selected.Columns}">
                                     <DataGrid.Columns>
@@ -832,6 +859,8 @@
                 <TabItem Header="Co_mparison">
                     <DockPanel Background="White">
                         <DockPanel DockPanel.Dock="Top" Margin="12,8">
+                            <Button DockPanel.Dock="Left" Content="Compare selected strategy" Command="{Binding CompareStrategyCommand}"
+                                    Margin="0,0,10,0" ToolTip="Choose a block and strategy in Query blocks first"/>
                             <Button DockPanel.Dock="Left" Content="Compare materialised" Command="{Binding CompareMaterialisedCommand}"
                                     Margin="0,0,10,0" ToolTip="Run the original query followed by the temporary-table script"/>
                             <Button DockPanel.Dock="Left" Content="Compare optimised" Command="{Binding CompareCommand}"

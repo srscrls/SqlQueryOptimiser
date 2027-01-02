@@ -15,7 +15,18 @@ public sealed class SqlMaterialisationPlanner(StringComparer? identifierComparer
 
     internal static string Quote(string name) => "[" + name.Replace("]", "]]") + "]";
 
-    public BlockReport Plan(ExpandedQuery query, BlockReport report)
+    public BlockReport Plan(ExpandedQuery query, BlockReport report) => Build(query, report, null);
+
+    internal sealed class Alternative(QueryBlock block)
+    {
+        public QueryBlock Block { get; } = block;
+        public string? Preserve { get; set; }
+        public string? Inline { get; set; }
+        public BooleanExpression? PushedFilter { get; set; }
+        public List<BooleanExpression?> ConsumerFilters { get; } = [];
+    }
+
+    internal BlockReport Build(ExpandedQuery query, BlockReport report, Alternative? alternative)
     {
         var comparer = identifierComparer ?? StringComparer.OrdinalIgnoreCase;
         var sql = query.BindingSql ?? query.Original.Sql;
@@ -47,7 +58,11 @@ public sealed class SqlMaterialisationPlanner(StringComparer? identifierComparer
         }
         var problem = Stage(root);
         if (problem != null) return Skip(problem);
-        var final = Render(root);
+        var final = alternative == null ? Render(root) : Render(root with
+        {
+            Sql = sql.Substring(select.StartOffset, select.FragmentLength).TrimEnd(';'),
+            StartOffset = select.StartOffset
+        });
         commands.Add(final + ";");
         commands.AddRange(steps.AsEnumerable().Reverse().Select(s => $"DROP TABLE {Quote(s.Table)};"));
         var batch = string.Join(Environment.NewLine + Environment.NewLine, commands);
@@ -84,7 +99,8 @@ public sealed class SqlMaterialisationPlanner(StringComparer? identifierComparer
                 var failure = Stage(child);
                 if (failure != null) return failure;
             }
-            if (block.Kind is BlockKind.Main or BlockKind.Branch) return null;
+            if (block.Kind is BlockKind.Main or BlockKind.Branch ||
+                alternative != null && alternative.Block.Id != block.Id) return null;
             if (block.Correlated && block.Kind != BlockKind.Apply)
                 return $"Block {block.Id} depends on an outer row and cannot be evaluated once.";
             if (block.Columns.Count == 0 || block.Columns.Count > 1024 ||
@@ -111,8 +127,29 @@ public sealed class SqlMaterialisationPlanner(StringComparer? identifierComparer
                 foreach (var use in uses)
                 {
                     var alias = use.Alias?.Value ?? block.Name;
-                    edits.Add(new(use.StartOffset, End(use), $"{name} AS {Quote(alias)}"));
+                    if (alternative == null) edits.Add(new(use.StartOffset, End(use), $"{name} AS {Quote(alias)}"));
                     consumers.Add((alias, use.StartOffset));
+                }
+                if (alternative != null)
+                {
+                    edits.Add(new(block.StartOffset, block.StartOffset + block.Sql.Length, $"SELECT * FROM {name}"));
+                    var inline = sql;
+                    foreach (var use in uses.OrderByDescending(u => u.StartOffset))
+                    {
+                        var alias = Quote(use.Alias?.Value ?? block.Name);
+                        var columns = string.Join(", ", block.Columns.Select(c => Quote(c.Name)));
+                        inline = inline.Remove(use.StartOffset, use.FragmentLength)
+                            .Insert(use.StartOffset, $"({body}) AS {alias} ({columns})");
+                    }
+                    // Keep other definitions in declaration order.
+                    var clause = select.WithCtesAndXmlNamespaces!;
+                    var position = clause.CommonTableExpressions.IndexOf(definition);
+                    var from = definition.StartOffset;
+                    var until = End(definition);
+                    if (clause.CommonTableExpressions.Count == 1) { from = clause.StartOffset; until = End(clause); }
+                    else if (position > 0) from = End(clause.CommonTableExpressions[position - 1]);
+                    else until = clause.CommonTableExpressions[1].StartOffset;
+                    alternative.Inline = inline.Remove(from, until - from);
                 }
             }
             else if (derived != null)
@@ -139,6 +176,13 @@ public sealed class SqlMaterialisationPlanner(StringComparer? identifierComparer
                     edits.Add(new(start, end, $" INNER JOIN {name}{suffix}"));
                     var direct = root.Sql[..(start - root.StartOffset)] + $" INNER JOIN ({body}){suffix}" +
                         root.Sql[(end - root.StartOffset)..];
+                    if (alternative != null)
+                    {
+                        alternative.Inline = direct;
+                        alternative.Preserve = root.Sql[..(start - root.StartOffset)] +
+                            $" INNER JOIN ({body.Insert(6, " TOP (9223372036854775807)")}){suffix}" +
+                            root.Sql[(end - root.StartOffset)..];
+                    }
                     report = report with { RewrittenSql = direct,
                         Transformations = ["Converted CROSS APPLY equality predicates to an INNER JOIN."] };
                 }
@@ -172,12 +216,38 @@ public sealed class SqlMaterialisationPlanner(StringComparer? identifierComparer
                 // A single consumer sees precisely the same named output. Keep the final predicate
                 // and filter the load as well, so rejected rows never need to be written to tempdb.
                 stagingAlias = onlyAlias;
+                if (alternative != null) alternative.PushedFilter = where.SearchCondition;
                 filter = "\n" + sql.Substring(where.StartOffset, where.FragmentLength);
                 inputBlock = inputBlock with { OutputRows = root.FilteredRows };
                 reason = "Filtered during load";
             }
-            commands.Add($"SELECT * INTO {name}\nFROM (\n{body}\n) AS {Quote(stagingAlias)} ({names}){filter};");
+            var fromSql = $"\nFROM (\n{body}\n) AS {Quote(stagingAlias)} ({names}){filter}";
+            var prefix = "";
+            if (alternative != null)
+            {
+                var preceding = select.WithCtesAndXmlNamespaces?.CommonTableExpressions
+                    .Where(c => End(c) <= block.StartOffset)
+                    .Select(c => sql.Substring(c.StartOffset, c.FragmentLength)).ToArray();
+                if (preceding is { Length: > 0 }) prefix = "WITH " + string.Join(",\n", preceding) + "\n";
+                alternative.Preserve ??= sql.Remove(block.StartOffset, block.Sql.Length)
+                    .Insert(block.StartOffset, "SELECT TOP (9223372036854775807) *" + fromSql);
+            }
+            commands.Add($"{prefix}SELECT * INTO {name}{fromSql};");
 
+            if (alternative != null && filter.Length == 0 && block.Kind is BlockKind.Cte or BlockKind.Derived)
+            {
+                // An open boundary can admit different restrictions for each reference.
+                foreach (var (alias, offset) in consumers)
+                {
+                    var owner = nodes.Specs.Where(s => s.StartOffset <= offset && offset < End(s))
+                        .MinBy(s => s.FragmentLength);
+                    var local = AccessConditions.Terms(owner?.WhereClause?.SearchCondition)
+                        .FirstOrDefault(t => t is BooleanComparisonExpression
+                            { FirstExpression: ColumnReferenceExpression { MultiPartIdentifier.Identifiers.Count: 2 } }
+                            && CanCopy(t, alias, labels, comparer));
+                    alternative.ConsumerFilters.Add(local);
+                }
+            }
             foreach (var (alias, offset) in consumers.Where(_ => filter.Length == 0))
             {
                 var owner = nodes.Specs.Where(s => s.StartOffset <= offset && offset < End(s))

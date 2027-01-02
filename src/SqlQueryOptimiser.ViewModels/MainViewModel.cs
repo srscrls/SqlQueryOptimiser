@@ -39,6 +39,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
             Database != null && estimates != null && !string.IsNullOrWhiteSpace(OptimisedSql.Sql));
         CompareMaterialisedCommand = new(() => RunAsync(CompareMaterialisedAsync), () => IsIdle &&
             comparisonService is IMaterialisationComparison && Database != null && QueryBlocks.Materialisation != null);
+        CompareStrategyCommand = new(() => RunAsync(CompareStrategyAsync), () => IsIdle && Database != null &&
+            comparisonService != null && QueryBlocks.Strategy is { Available: true } strategy &&
+            (strategy.Plan == null || comparisonService is IMaterialisationComparison));
+        QueryBlocks.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(QueryBlocks.Strategy)) CompareStrategyCommand.Refresh();
+        };
     }
 
     public AsyncCommand ConnectCommand { get; }
@@ -46,6 +53,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public AsyncCommand CancelCommand { get; }
     public AsyncCommand CompareCommand { get; }
     public AsyncCommand CompareMaterialisedCommand { get; }
+    public AsyncCommand CompareStrategyCommand { get; }
     public string ComparedPlan
     {
         get;
@@ -261,6 +269,24 @@ public sealed class MainViewModel : INotifyPropertyChanged
             $"{result.Dependencies.Count} table references   ·   {result.Dependencies.Sum(d => d.Columns.Count)} required columns   ·   {report.Diagnostics.Count} diagnostics";
     }
 
+    private async Task CompareStrategyAsync(CancellationToken token)
+    {
+        var strategy = QueryBlocks.Strategy!;
+        var block = QueryBlocks.Selected!;
+        Comparison = null;
+        Diagnostics = "";
+        ComparedPlan = $"Original vs {strategy.Strategy} · block {block.Id} ({block.Name})";
+        Status = "Comparing selected block strategy…";
+        var result = strategy.Plan is { } plan
+            ? await ((IMaterialisationComparison)comparisonService!).CompareMaterialisedAsync(
+                QueryConnection, Database!, Query, plan, token)
+            : await comparisonService!.CompareAsync(QueryConnection, Database!, Query, strategy.Sql, token);
+        token.ThrowIfCancellationRequested();
+        if (!QueryBlocks.Blocks.Any(b => ReferenceEquals(b, block))) return;
+        Comparison = new(result, new Dictionary<string, double>());
+        Status = "Strategy comparison complete.";
+    }
+
     private async Task CompareMaterialisedAsync(CancellationToken token)
     {
         var plan = QueryBlocks.Materialisation!;
@@ -340,6 +366,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         AnalyseCommand.Refresh();
         CompareCommand.Refresh();
         CompareMaterialisedCommand.Refresh();
+        CompareStrategyCommand.Refresh();
         CancelCommand.Refresh();
     }
 

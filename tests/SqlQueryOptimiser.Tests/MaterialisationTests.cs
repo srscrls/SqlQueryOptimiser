@@ -169,7 +169,8 @@ public class MaterialisationTests
                 $"SELECT d.Team,d.n FROM (SELECT Team,COUNT(*) AS n FROM {table} GROUP BY Team) d WHERE d.Team=1",
                 $"SELECT Id FROM {table} WHERE Id IN (SELECT Team FROM {table})",
                 $"SELECT (SELECT MAX(Team) FROM {table}) AS m, Team FROM {table} WHERE EXISTS(SELECT 1 FROM {table})",
-                $"WITH c AS (SELECT Team FROM {table}) SELECT d.Team FROM (SELECT Team FROM c) d"
+                $"WITH c AS (SELECT Team FROM {table}) SELECT d.Team FROM (SELECT Team FROM c) d",
+                $"WITH a AS (SELECT Id,Team FROM {table}), b AS (SELECT Team, COUNT(*) n FROM a GROUP BY Team) SELECT n FROM b WHERE b.Team=1"
             })
             {
                 var report = await service.AnalyseAsync(server, "tempdb", sql, default);
@@ -177,6 +178,11 @@ public class MaterialisationTests
                 var plan = Plan(blocks);
                 var expected = await Execute(sql);
                 Assert.Equal(expected, await Execute(plan.Sql));
+                foreach (var strategy in blocks.Blocks.SelectMany(b => b.Strategies))
+                {
+                    Assert.True(strategy.Available, strategy.Explanation);
+                    Assert.Equal(expected, await Execute(strategy.Sql));
+                }
                 if (sql.Contains("APPLY")) Assert.Equal(expected, await Execute(blocks.RewrittenSql!));
                 foreach (var step in plan.Steps)
                 {
