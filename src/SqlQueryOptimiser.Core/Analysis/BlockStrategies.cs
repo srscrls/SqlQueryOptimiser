@@ -1,60 +1,37 @@
 namespace SqlQueryOptimiser.Core.Analysis;
 
-public enum BlockStrategy { Inline, Preserve, Materialise }
+public enum BlockStrategy { Inline, Preserve, Heap, Clustered, Nonclustered }
 
 public sealed record StrategyEstimate(BlockStrategy Strategy, string Sql, string Explanation,
     double? Reads = null, double? Writes = null, double? SortWork = null, double? MemoryKb = null)
 {
     public IMaterialisationPlan? Plan { get; init; }
-    public double? Cost => Reads + Writes + SortWork;
+    public double? CpuWork { get; init; }
+    public double? Cost => Reads + Writes + SortWork + CpuWork;
     public int? Rank { get; init; }
     public bool Available => Sql.Length > 0;
 }
 
-public sealed record BlockWork(double? SourceReads, long? Rows, int? Width, int Uses, bool Grouped)
+// Relative page equivalents, not milliseconds. Keep row weights independent of storage I/O.
+public static class OperatorCost
 {
-    public double? InlineReads { get; init; }
+    public static double Access(double rows, int predicates, bool seek) =>
+        rows * ((seek ? 1.5 : 1) + predicates * 0.5) / 1024;
+    public static double Aggregate(double rows, bool ordered) => rows * (ordered ? 1 : 2.5) / 1024;
+    public static double Hash(double build, double probe) => (build * 3 + probe * 1.5) / 1024;
+    public static double Loop(double probes, double matches) => (probes * 4 + matches) / 1024;
+    public static double Insert(double rows, bool index) => rows * (index ? 5 : 3) / 1024;
+    public static double Sort(double rows) => rows * Math.Log2(Math.Max(1, rows)) / 2048;
 }
 
-/// <summary>Local page-equivalent model. A sequential read or write costs one unit.
-/// Charge one comparison pass per doubling of rows, at 1/16 of a page transfer.</summary>
 public static class BlockStrategyEstimator
 {
-    public static IReadOnlyList<StrategyEstimate> Rank(BlockWork work, IEnumerable<StrategyEstimate> options)
+    public static IReadOnlyList<StrategyEstimate> Rank(IEnumerable<StrategyEstimate> options)
     {
-        var estimates = options.Select(Estimate).OrderBy(s => s.Cost ?? double.PositiveInfinity)
-            .ThenBy(s => s.Strategy).ToArray();
-        return estimates.Select(s => s.Cost == null ? s : s with
+        var estimates = options.OrderBy(s => s.Cost ?? double.PositiveInfinity).ThenBy(s => s.Strategy).ToArray();
+        return estimates.Select(s => s with
         {
-            Rank = 1 + estimates.Count(other => other.Cost < s.Cost)
+            Rank = s.Cost == null ? null : 1 + estimates.Count(other => other.Cost < s.Cost)
         }).ToArray();
-
-        StrategyEstimate Estimate(StrategyEstimate option)
-        {
-            if (!option.Available || work.Uses < 1 || work.SourceReads == null)
-                return option.Available ? option with { Explanation = option.Explanation + " Source cost unknown." } : option;
-            var groupedPages = work.Grouped ? BlockEstimates.Pages(work.Rows, work.Width) : 0;
-            var memory = groupedPages * 8d;
-            if (option.Plan == null)
-                return option with
-                {
-                    Reads = option.Strategy == BlockStrategy.Inline && work.InlineReads.HasValue
-                        ? work.InlineReads : work.SourceReads * work.Uses,
-                    Writes = 0, SortWork = 0, MemoryKb = memory
-                };
-
-            var stage = option.Plan.Steps.Single();
-            if (stage.Pages is not long pages || stage.Rows is not long rows)
-                return option with { Explanation = option.Explanation + " Temporary size unknown." };
-            var indexed = stage.IndexKeys != "Heap";
-            var build = indexed ? (double)pages : 0;
-            return option with
-            {
-                Reads = work.SourceReads + build + (double)pages * work.Uses,
-                Writes = pages + build,
-                SortWork = build * Math.Log2(Math.Max(1, rows)) / 16,
-                MemoryKb = memory.HasValue ? Math.Max(memory.Value, build * 8) : null
-            };
-        }
     }
 }

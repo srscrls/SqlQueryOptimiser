@@ -20,7 +20,7 @@ public sealed class ComparisonResults
     public IReadOnlyList<ReadComparison> Reads { get; }
     public string Message { get; }
 
-    public ComparisonResults(QueryComparison result, IReadOnlyDictionary<string, double> estimates)
+    public ComparisonResults(QueryComparison result, IReadOnlyDictionary<string, double> estimates, double? wholeQueryReads = null)
     {
         var (original, optimised) = result;
         Metrics =
@@ -36,7 +36,7 @@ public sealed class ComparisonResults
         var names = estimates.Keys.Concat(original.ReadsByTable.Keys).Concat(optimised.ReadsByTable.Keys)
             .Distinct(StringComparer.Ordinal);
         Reads = [
-            new("Total", original.LogicalReads, optimised.LogicalReads, estimates.Count == 0 ? null : estimates.Values.Sum()),
+            new("Total", original.LogicalReads, optimised.LogicalReads, wholeQueryReads ?? (estimates.Count == 0 ? null : estimates.Values.Sum())),
             .. names.Select(name => new ReadComparison(name, original.ReadsByTable.GetValueOrDefault(name),
                 optimised.ReadsByTable.GetValueOrDefault(name), estimates.TryGetValue(name, out var pages) ? pages : null))
         ];

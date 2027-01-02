@@ -268,7 +268,12 @@ public sealed class ScriptDomQueryBlockAnalyser(StringComparer? identifierCompar
             var columns = table.Columns.Select(c =>
             {
                 var leading = indexes.Where(i => comparer.Equals(i.OrderedKeys[0].Column, c.Name)).ToArray();
-                var density = leading.FirstOrDefault(i => i.AverageRowsPerLeadingValue > 0)?.AverageRowsPerLeadingValue;
+                // Several indexes can describe the same leading column. Prefer a full sample,
+                // then fewer modifications, over whichever index the catalog returned first.
+                var density = leading.Where(i => i.AverageRowsPerLeadingValue > 0)
+                    .OrderByDescending(i => i.Statistics?.SamplePercent)
+                    .ThenBy(i => i.Statistics?.Modifications ?? long.MaxValue)
+                    .FirstOrDefault()?.AverageRowsPerLeadingValue;
                 double? distinct = leading.Any(i => i.IsUnique && i.OrderedKeys.Count == 1) ? rows : rows / density;
                 var bytes = c.VariableLength && c.AverageBytes.HasValue ? (int)Math.Ceiling(c.AverageBytes.Value)
                     : IndexSizeEstimator.MaxBytes(c);

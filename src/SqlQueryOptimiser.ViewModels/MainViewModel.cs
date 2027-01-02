@@ -283,7 +283,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             : await comparisonService!.CompareAsync(QueryConnection, Database!, Query, strategy.Sql, token);
         token.ThrowIfCancellationRequested();
         if (!QueryBlocks.Blocks.Any(b => ReferenceEquals(b, block))) return;
-        Comparison = new(result, new Dictionary<string, double>());
+        Comparison = new(result, new Dictionary<string, double>(), strategy.Reads);
         Status = "Strategy comparison complete.";
     }
 

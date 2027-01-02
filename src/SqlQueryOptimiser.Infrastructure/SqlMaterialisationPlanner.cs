@@ -17,9 +17,10 @@ public sealed class SqlMaterialisationPlanner(StringComparer? identifierComparer
 
     public BlockReport Plan(ExpandedQuery query, BlockReport report) => Build(query, report, null);
 
-    internal sealed class Alternative(QueryBlock block)
+    internal sealed class Alternative(QueryBlock block, BlockStrategy storage)
     {
         public QueryBlock Block { get; } = block;
+        public BlockStrategy Storage { get; } = storage;
         public string? Preserve { get; set; }
         public string? Inline { get; set; }
         public BooleanExpression? PushedFilter { get; set; }
@@ -248,7 +249,7 @@ public sealed class SqlMaterialisationPlanner(StringComparer? identifierComparer
                     alternative.ConsumerFilters.Add(local);
                 }
             }
-            foreach (var (alias, offset) in consumers.Where(_ => filter.Length == 0))
+            foreach (var (alias, offset) in consumers.Where(_ => filter.Length == 0 || alternative != null))
             {
                 var owner = nodes.Specs.Where(s => s.StartOffset <= offset && offset < End(s))
                     .MinBy(s => s.FragmentLength);
@@ -267,7 +268,27 @@ public sealed class SqlMaterialisationPlanner(StringComparer? identifierComparer
                 reason = "Reused output key";
             }
             var index = TempIndexUsage.Eligible(inputBlock.Columns, keys, comparer);
-            if (index.Count > 0)
+            if (alternative?.Storage == BlockStrategy.Heap)
+            {
+                index.Clear();
+                keys.Clear();
+                reason = filter.Length == 0 ? "Heap without index build" : "Filtered during load";
+            }
+            else if (alternative != null && index.Count == 0)
+            {
+                index = TempIndexUsage.Eligible(inputBlock.Columns, labels, comparer).Take(1).ToList();
+                if (index.Count == 0) return "No eligible temporary index key.";
+                reason = "First eligible output key for comparison";
+            }
+            if (alternative?.Storage == BlockStrategy.Nonclustered)
+            {
+                if (inputBlock.Columns.Any(c => c.Type is "text" or "ntext" or "image"))
+                    return "A legacy LOB cannot be included in a covering index.";
+                var rest = labels.Except(index, comparer).Select(Quote).ToArray();
+                var include = rest.Length == 0 ? "" : $" INCLUDE ({string.Join(", ", rest)})";
+                commands.Add($"CREATE NONCLUSTERED INDEX [IX_sqo_{block.Id}] ON {name} ({string.Join(", ", index.Select(Quote))}){include};");
+            }
+            else if (index.Count > 0)
                 commands.Add($"CREATE CLUSTERED INDEX [CX_sqo_{block.Id}] ON {name} ({string.Join(", ", index.Select(Quote))});");
             else if (keys.Count > 0) reason = "Key type or maximum width unsuitable for clustering";
             steps.Add(new(temp, block.Name, block.References, inputBlock.OutputRows, inputBlock.Pages,

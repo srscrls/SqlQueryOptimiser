@@ -773,7 +773,7 @@
                                         <RowDefinition Height="*"/>
                                     </Grid.RowDefinitions>
                                     <TextBlock Margin="4" TextWrapping="Wrap" Foreground="#476273"
-                                               Text="Select an intermediate block. Local cost = reads + writes + sort in page equivalents. Ties share a rank. Compare the selected strategy on the Comparison tab."/>
+                                               Text="Select an intermediate block. Whole-query cost = reads + writes + CPU work + sort in page equivalents. Ties share a rank. Compare the selected strategy on the Comparison tab."/>
                                     <DataGrid Grid.Row="1" ItemsSource="{Binding Selected.Strategies}" SelectedItem="{Binding Strategy, Mode=TwoWay}">
                                         <DataGrid.Columns>
                                             <DataGridTextColumn Header="Rank" Binding="{Binding Rank}"/>
@@ -781,6 +781,7 @@
                                             <DataGridTextColumn Header="Cost" Binding="{Binding Cost, StringFormat=N2}"/>
                                             <DataGridTextColumn Header="Reads" Binding="{Binding Reads, StringFormat=N2}"/>
                                             <DataGridTextColumn Header="Writes" Binding="{Binding Writes, StringFormat=N2}"/>
+                                            <DataGridTextColumn Header="CPU work" Binding="{Binding CpuWork, StringFormat=N2}"/>
                                             <DataGridTextColumn Header="Sort" Binding="{Binding SortWork, StringFormat=N2}"/>
                                             <DataGridTextColumn Header="Memory KB" Binding="{Binding MemoryKb, StringFormat=N0}"/>
                                             <DataGridTextColumn Header="Available" Binding="{Binding Available}"/>

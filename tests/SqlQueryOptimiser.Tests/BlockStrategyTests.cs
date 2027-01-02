@@ -14,23 +14,27 @@ public class BlockStrategyTests
     }
 
     [Theory]
-    [InlineData(false, 3)]
-    [InlineData(true, 1)]
-    public async Task ReusedAggregateChargesOneBuildAndOneScanPerConsumer(bool thirdConsumer, int expectedRank)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReusedAggregateChargesOneBuildAndOneScanPerConsumer(bool thirdConsumer)
     {
         var report = await Analyse("""
             WITH c AS (SELECT Team, COUNT(*) AS n FROM People GROUP BY Team)
             SELECT a.n,b.n FROM c a JOIN c b ON a.Team=b.Team
             """ + (thirdConsumer ? " JOIN c z ON a.Team=z.Team" : ""));
         var block = report.Blocks[1];
-        var stage = block.Strategies.Single(s => s.Strategy == BlockStrategy.Materialise);
+        var stage = block.Strategies.Single(s => s.Strategy == BlockStrategy.Clustered);
         var inline = block.Strategies.Single(s => s.Strategy == BlockStrategy.Inline);
-        Assert.Equal(expectedRank, stage.Rank);
+        var heap = block.Strategies.Single(s => s.Strategy == BlockStrategy.Heap);
+        Assert.Equal(1, heap.Rank);
+        Assert.Equal(stage.Reads - 1, heap.Reads);
+        Assert.Equal(1, heap.Writes);
+        Assert.Equal(0, heap.SortWork);
         Assert.Equal(inline.Reads / block.References + 1 + block.References, stage.Reads);
         Assert.Equal(2, stage.Writes);
         Assert.True(stage.SortWork > 0);
         Assert.Equal(8, stage.MemoryKb);
-        Assert.Equal(thirdConsumer ? "Materialise" : "Inline / Preserve", block.BestStrategy);
+        Assert.Equal("Heap", block.BestStrategy);
         Assert.DoesNotContain("WITH c", inline.Sql);
         Assert.Equal(block.References, inline.Sql.Split("GROUP BY Team").Length - 1);
     }
@@ -53,12 +57,12 @@ public class BlockStrategyTests
     {
         var report = await Analyse("SELECT d.k FROM (SELECT Id AS k FROM People) d WHERE d.k=1");
         var options = report.Blocks[1].Strategies;
-        Assert.Equal(3, options.Count);
+        Assert.Equal(5, options.Count);
         var preserve = options.Single(s => s.Strategy == BlockStrategy.Preserve);
         Assert.Contains("TOP (9223372036854775807)", preserve.Sql);
         Assert.Equal(2, preserve.Sql.Split("WHERE d.k=1").Length - 1);
         Assert.DoesNotContain("ORDER BY", preserve.Sql);
-        Assert.Equal([1, 1, 3], options.Select(s => s.Rank!.Value));
+        Assert.Equal([1, 1, 3], options.Take(3).Select(s => s.Rank!.Value));
         Assert.True(preserve.Reads < 20);
         Assert.Equal(1, options[2].Writes);
     }
@@ -74,12 +78,12 @@ public class BlockStrategyTests
         Assert.Equal(4, report.Blocks.Count);
         foreach (var block in report.Blocks.Skip(1))
         {
-            Assert.Equal(3, block.Strategies.Count);
+            Assert.Equal(5, block.Strategies.Count);
             Assert.All(block.Strategies, s => Assert.True(s.Available, s.Explanation));
-            var stage = block.Strategies.Single(s => s.Plan != null);
+            var stage = block.Strategies.Single(s => s.Strategy == BlockStrategy.Clustered);
             Assert.Equal("#sqo_" + block.Id, Assert.Single(stage.Plan!.Steps).Table);
             Assert.Equal(1, stage.Sql.Split("INTO [#sqo_").Length - 1);
-            Assert.Equal(1, block.Strategies[1].Sql.Split("TOP (9223372036854775807)").Length - 1);
+            Assert.Equal(1, block.Strategies.Single(s => s.Strategy == BlockStrategy.Preserve).Sql.Split("TOP (9223372036854775807)").Length - 1);
         }
     }
 
@@ -102,7 +106,7 @@ public class BlockStrategyTests
     [Fact]
     public void UnknownSourceReadCostCannotWin()
     {
-        var option = Assert.Single(BlockStrategyEstimator.Rank(new(null, 50, 20, 1, false),
+        var option = Assert.Single(BlockStrategyEstimator.Rank(
             [new(BlockStrategy.Inline, "SELECT 1", "Source")]));
         Assert.Null(option.Rank);
         Assert.Null(option.Cost);
