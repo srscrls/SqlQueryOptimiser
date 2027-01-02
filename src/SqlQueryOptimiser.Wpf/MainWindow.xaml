@@ -143,6 +143,9 @@
                 <TabItem Header="_Optimised SQL" Tag="VERIFY">
                     <views:OptimisedSqlView/>
                 </TabItem>
+                <TabItem Header="Parameter sensitivity">
+                    <views:SensitivityView/>
+                </TabItem>
                 <TabItem Header="Cardinality">
                     <views:CardinalityView/>
                 </TabItem>

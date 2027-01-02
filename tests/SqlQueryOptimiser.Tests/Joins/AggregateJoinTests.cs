@@ -22,6 +22,17 @@ public class AggregateJoinTests : IObjectCatalog
         JOIN Items s ON s.Id=h.ItemId WHERE c.Id=42
         """;
 
+    [Fact]
+    public async Task PushedAggregatePredicateRetainsParameter()
+    {
+        var parsed = new ScriptDomQueryParser().Parse(Sql.Replace("=42", "=@client"));
+        var expanded = await new ScriptDomQueryExpander(this).ExpandAsync(parsed.Query!);
+        var analysis = new ScriptDomDependencyAnalyser().Analyse(expanded with { Parameters = QueryParameters.Parse("@client=42") });
+        var plan = Assert.IsType<JoinPlan>(analysis.Query.Blocks.AggregatePlan);
+        Assert.Contains("t.OwnerId = @client", plan.AggregateSql);
+        Assert.DoesNotContain("= 42", plan.AggregateSql);
+    }
+
     private bool missing;
     private long itemPages = 500;
     public Task<ObjectMetadata?> FindAsync(ObjectName name, CancellationToken cancellationToken = default)

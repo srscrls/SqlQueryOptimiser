@@ -19,6 +19,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private DependencyAnalysis? profileAnalysis;
     public CardinalityViewModel Cardinality { get; } = new();
     public AsyncCommand ProfileCommand { get; }
+    public SensitivityViewModel Sensitivity { get; } = new();
+    public AsyncCommand SensitivityCommand { get; }
     private ExpandedQuery? relationshipQuery;
     public RelationshipsViewModel Relationships { get; } = new();
     public AsyncCommand ValidateRelationshipsCommand { get; }
@@ -48,6 +50,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
         CompareStrategyCommand = new(() => RunAsync(CompareStrategyAsync), () => IsIdle && Database != null &&
             comparisonService != null && QueryBlocks.Strategy is { Available: true } strategy &&
             (strategy.Plan == null || comparisonService is IMaterialisationComparison));
+        SensitivityCommand = new(() => RunAsync(CompareValuesAsync), () => IsIdle && service is IParameterSensitivity &&
+            profileAnalysis != null && Sensitivity.Target != null);
+        Sensitivity.PropertyChanged += (_, _) => SensitivityCommand.Refresh();
         ProfileCommand = new(() => RunAsync(ProfileAsync), () => IsIdle && Database != null &&
             browser is ICardinalitySource && profileAnalysis != null && Cardinality.CanRun);
         Cardinality.PropertyChanged += (_, _) => ProfileCommand.Refresh();
@@ -280,6 +285,19 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     private ServerConnection QueryConnection => Connection with { Parameters = QueryParameters.Parse(ParameterText), Cpu = Cpu };
 
+    private async Task CompareValuesAsync(CancellationToken token)
+    {
+        var snapshot = profileAnalysis!;
+        var target = Sensitivity.Target!;
+        var values = Sensitivity.ExtraValues;
+        Status = $"Comparing plans for {target.Name}…";
+        var report = await ((IParameterSensitivity)service).CompareValuesAsync(snapshot, target, values, token);
+        token.ThrowIfCancellationRequested();
+        if (!ReferenceEquals(snapshot, profileAnalysis) || target != Sensitivity.Target || values != Sensitivity.ExtraValues) return;
+        Sensitivity.Load(report);
+        Status = "Parameter comparison complete. No SQL executed.";
+    }
+
     private async Task ProfileAsync(CancellationToken token)
     {
         var snapshot = profileAnalysis!;
@@ -313,6 +331,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         FilterCosts.Load(report);
         profileAnalysis = report.Analysis;
         Cardinality.Load(report.Cardinality);
+        Sensitivity.Reset(report);
         relationshipQuery = report.Analysis?.Query;
         Relationships.Load(report.Relationships);
         QueryBlocks.Load(report.Analysis?.Query.Blocks, report.Analysis?.Query.ViewJoins);
@@ -432,6 +451,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         FilterCosts.Load(null);
         profileAnalysis = null;
         Cardinality.Load(CardinalityAnalysis.Empty);
+        Sensitivity.Reset(null);
         relationshipQuery = null;
         Relationships.Load(RelationshipReport.Empty);
         QueryBlocks.Load(null);
@@ -464,6 +484,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         CompareCommand.Refresh();
         CompareMaterialisedCommand.Refresh();
         CompareStrategyCommand.Refresh();
+        SensitivityCommand.Refresh();
         ProfileCommand.Refresh();
         ValidateRelationshipsCommand.Refresh();
         CalibrateCpuCommand.Refresh();

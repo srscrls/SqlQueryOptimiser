@@ -66,14 +66,21 @@ internal sealed class AggregateJoinPlanner
                             WhereClause.SearchCondition: BooleanComparisonExpression
                             {
                                 ComparisonType: BooleanComparisonType.Equals,
-                                FirstExpression: ColumnReferenceExpression filter, SecondExpression: IntegerLiteral value
+                                FirstExpression: ColumnReferenceExpression filter, SecondExpression: var value
                             },
                             GroupByClause: null, TopRowFilter: null
                         }
                     } select]
                 }]
             } || errors.Count != 0 ||
-            Read(filter) is not { } driverKey || !int.TryParse(value.Value, out _)) return null;
+            Read(filter) is not { } driverKey) return null;
+        var estimate = value switch
+        {
+            IntegerLiteral number => number.Value,
+            VariableReference variable => query.Parameters.Estimate(variable.Name),
+            _ => null
+        };
+        if (!int.TryParse(estimate, out _)) return null;
         var outer = Chain(root);
         if (outer.Start is not NamedTableReference driver || !Names.Equals(Alias(driver), driverKey.Alias) ||
             outer.Joins.Count == 0 || outer.Joins.Any(j => j.QualifiedJoinType != QualifiedJoinType.Inner || j.JoinHint != JoinHint.None) ||
@@ -97,14 +104,14 @@ internal sealed class AggregateJoinPlanner
         var groups = group.GroupingSpecifications.Select(g => Read((g as ExpressionGroupingSpecification)?.Expression)).ToArray();
         if (groups.Any(g => g == null) || groups.Count(g => Same(g!, key)) != 1) return null;
         var second = groups.First(g => !Same(g!, key))!;
-        var planner = new AggregateJoinPlanner(push, value.Value);
+        var planner = new AggregateJoinPlanner(push, estimate);
         if (!planner.Bind(analysis, select) || !planner.sources.TryGetValue(driver, out var first) ||
             !first.Table.Indexes.Any(i => i.IsUnique && !i.IsDisabled && i.FilterPredicate == null &&
                 i.OrderedKeys.Count == 1 && AggregateCost.Leading(i, driverKey.Name))) return null;
         var type = Type(first, driverKey);
         if (type is not ("int" or "bigint" or "smallint" or "tinyint")) return null;
         var start = AggregateCost.Access(first.Table, first.Dependency, first.Label, driverKey.Name, 1, 1, true,
-            $"{driverKey.Alias}.{driverKey.Name} = {value.Value}");
+            $"{driverKey.Alias}.{driverKey.Name} = {estimate}");
         if (start == null) return null;
         planner.Add(driver, null, start);
         var chain = Chain(bodyRoot);
@@ -337,7 +344,7 @@ internal sealed class AggregateJoinPlanner
         public override void Visit(SelectStarExpression node) => Unsafe = true;
     }
 
-    private static void Restrict(QuerySpecification spec, Key key, IntegerLiteral value) =>
+    private static void Restrict(QuerySpecification spec, Key key, ScalarExpression value) =>
         spec.WhereClause = new WhereClause
         {
             SearchCondition = new BooleanComparisonExpression

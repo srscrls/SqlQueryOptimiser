@@ -1,0 +1,67 @@
+<UserControl x:Class="SqlQueryOptimiser.Wpf.Views.SensitivityView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <DockPanel Margin="10,6">
+        <WrapPanel DockPanel.Dock="Top">
+            <ComboBox ItemsSource="{Binding Sensitivity.Targets}" SelectedItem="{Binding Sensitivity.Target,Mode=TwoWay}"
+                      DisplayMemberPath="Label" Width="262" Padding="6,4" IsEnabled="{Binding IsIdle}"
+                      AutomationProperties.Name="Parameter and filter column"/>
+            <Button Content="Compare values" Command="{Binding SensitivityCommand}" Margin="8,0"
+                    Background="#006D65" Foreground="White"/>
+            <CheckBox Content="Changes only" VerticalAlignment="Center" IsChecked="{Binding Sensitivity.ChangesOnly}"/>
+        </WrapPanel>
+        <Expander DockPanel.Dock="Top" Header="Additional values" Margin="0,5" IsEnabled="{Binding IsIdle}">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Width="280" Margin="10,4" TextWrapping="Wrap"
+                           Text="One number or single-quoted string per line. These values are tested first. Other parameters retain their current values."/>
+                <TextBox Height="64" VerticalScrollBarVisibility="Auto" AcceptsReturn="True" VerticalContentAlignment="Top"
+                         Text="{Binding Sensitivity.ExtraValues,UpdateSourceTrigger=PropertyChanged}"/>
+            </DockPanel>
+        </Expander>
+        <TextBlock DockPanel.Dock="Top" Text="{Binding Sensitivity.Summary}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,6"/>
+        <TextBlock DockPanel.Dock="Bottom" Margin="2,4" Foreground="#346275" TextWrapping="Wrap"
+                   Text="Estimates only. P1 is the current plan. Frequency counts equal keys, skew compares frequency with the average, and filter rows include other local predicates. Samples do not establish exact cutoffs."/>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="1.6*" MinHeight="70"/>
+                <RowDefinition Height="7"/>
+                <RowDefinition Height="*" MinHeight="50"/>
+            </Grid.RowDefinitions>
+            <DataGrid ItemsSource="{Binding Sensitivity.Rows}" SelectedItem="{Binding Sensitivity.Selected,Mode=TwoWay}"
+                      CanUserSortColumns="True">
+                <DataGrid.RowStyle>
+                    <Style TargetType="DataGridRow">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Changed}" Value="True">
+                                <Setter Property="Background" Value="#FFF2D6"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </DataGrid.RowStyle>
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Value" Binding="{Binding Value}" MinWidth="86"/>
+                    <DataGridTextColumn Header="Plan" Binding="{Binding PlanName}"/>
+                    <DataGridTextColumn Header="Changed" Binding="{Binding Change}" Width="148"/>
+                    <DataGridTextColumn Header="Filter rows" Binding="{Binding FilterRows, StringFormat=N0, TargetNullValue=—}" MinWidth="85"/>
+                    <DataGridTextColumn Header="Reads" Binding="{Binding Reads, StringFormat=N1, TargetNullValue=—}"/>
+                    <DataGridTextColumn Header="Access" Binding="{Binding Access}" MinWidth="110"/>
+                    <DataGridTextColumn Header="Joins" Binding="{Binding Operators}" MaxWidth="205"/>
+                    <DataGridTextColumn Header="Frequency" Binding="{Binding Frequency, StringFormat=N1, TargetNullValue=—}" MinWidth="96"/>
+                    <DataGridTextColumn Header="Skew ×" Binding="{Binding Skew, StringFormat=N2, TargetNullValue=—}"/>
+                    <DataGridTextColumn Header="Driver" Binding="{Binding Driver}"/>
+                    <DataGridTextColumn Header="Index" Binding="{Binding Index}"/>
+                    <DataGridTextColumn Header="Source" Binding="{Binding Source}"/>
+                </DataGrid.Columns>
+            </DataGrid>
+            <GridSplitter Grid.Row="1"/>
+            <TabControl Grid.Row="2">
+                <TabItem Header="Selected plan">
+                    <TextBox Style="{StaticResource Preview}" Text="{Binding Sensitivity.Selected.Details,Mode=OneWay}"/>
+                </TabItem>
+                <TabItem Header="Baseline plan">
+                    <TextBox Style="{StaticResource Preview}" Text="{Binding Sensitivity.Report.Baseline.Details,Mode=OneWay}"/>
+                </TabItem>
+            </TabControl>
+        </Grid>
+    </DockPanel>
+</UserControl>

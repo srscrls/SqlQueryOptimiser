@@ -54,6 +54,14 @@ The [analysis contracts](src/SqlQueryOptimiser.Core/Contracts) define the pipeli
 4. IEstimatedPlanProvider retrieves the original estimated plan. ICardinalityProfiler separates estimates from observed counts.
 5. IQueryOptimiser proposes rewrites for later equivalence and performance checks. Ordered plan inputs represent the join tree.
 
+## Parameter sensitivity
+
+Analyse a query with a direct equality or range comparison such as `WHERE a.CompanyRef = @company`. Enter a baseline such as `@company=79` in Parameters. Open **Verify → Parameter sensitivity**, select the parameter and click **Compare values**. Other parameters stay fixed. To test specific values, enter one number or single-quoted string per line in **Additional values**.
+
+The application reuses the loaded statistics and compares estimated logical reads without executing the query. **Changes only** keeps the baseline visible alongside alternatives that change the recommended plan. A different row estimate alone does not count as a plan change. Compare the selected plan with the baseline to see changes in access paths, join order or join methods.
+
+Skew compares the frequency at a histogram boundary with the average frequency per distinct value. Filter estimates also account for other predicates. Histogram samples and representative range values can miss skew or a plan transition. These results describe the application's recommendations, not SQL Server's cached plans or exact switching thresholds.
+
 ## Actual cardinality
 
 After analysis, open **Verify → Cardinality**. Select a stage and expand **Selected count SQL** to inspect the read-only statement. Estimates come from the application's model. **Run counts** is opt-in and uses the current database and parameter values. It issues separate generated COUNT_BIG statements without executing the submitted projection or applying any index suggestions. The measurements are logical intermediate row counts for the proposed join order, independent of the physical operators SQL Server chooses.

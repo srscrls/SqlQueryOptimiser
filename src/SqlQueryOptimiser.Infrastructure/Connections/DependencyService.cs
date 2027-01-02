@@ -4,8 +4,13 @@ using SqlQueryOptimiser.Core.Analysis;
 namespace SqlQueryOptimiser.Infrastructure;
 
 public sealed class DependencyService(IDatabaseBrowser browser, IQueryParser parser, IDependencyAnalyser analyser)
-    : IDependencyService
+    : IDependencyService, IParameterSensitivity
 {
+    public Task<SensitivityReport> CompareValuesAsync(DependencyAnalysis analysis, ParameterTarget target,
+        string extraValues, CancellationToken token) =>
+        Task.Run(() => new ParameterSensitivityAnalyser(analyser, new IndexScenarioOptimiser(new IndexAnalyser()))
+            .Compare(analysis, target, extraValues, token), token);
+
     public async Task<DependencyReport> AnalyseAsync(ServerConnection server, string database, string sql, CancellationToken token)
     {
         var inputs = QueryInputs.Read(sql, server.Parameters);

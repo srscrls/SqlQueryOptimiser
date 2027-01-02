@@ -12,6 +12,14 @@ public sealed class QueryParameters
     public string? Estimate(string name) => values.TryGetValue(name, out var value) && value != DBNull.Value
         ? Convert.ToString(value, CultureInfo.InvariantCulture) : null;
 
+    internal QueryParameters WithValue(string name, object value)
+    {
+        var copy = new QueryParameters();
+        foreach (var pair in values) copy.values.Add(pair.Key, pair.Value);
+        copy.values[name] = value;
+        return copy;
+    }
+
     public QueryParameters WithIntegerDefaults(IEnumerable<KeyValuePair<string, int?>> declarations)
     {
         var merged = new QueryParameters();
