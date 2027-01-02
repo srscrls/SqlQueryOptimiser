@@ -733,6 +733,67 @@
                                    Text="Simulation only. Page savings are per table across all selected indexes and repeat for that table. See Size and SQL for sampling assumptions. No indexes are created."/>
                     </Grid>
                 </TabItem>
+                <TabItem Header="Query _blocks">
+                    <Grid DataContext="{Binding QueryBlocks}" Margin="10">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="1.2*"/>
+                        </Grid.RowDefinitions>
+                        <StackPanel Margin="0,0,0,6">
+                            <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                            <TextBlock Text="Before rewriting. Rows are estimates per invocation. Pages show potential storage at full occupancy. Blank estimates are unknown."
+                                       Foreground="#476273" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <DataGrid Grid.Row="1" ItemsSource="{Binding Blocks}" SelectedItem="{Binding Selected, Mode=TwoWay}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="ID" Binding="{Binding Id}"/>
+                                <DataGridTextColumn Header="Parent" Binding="{Binding ParentId}"/>
+                                <DataGridTextColumn Header="Kind" Binding="{Binding Kind}"/>
+                                <DataGridTextColumn Header="Block" Binding="{Binding Name}"/>
+                                <DataGridTextColumn Header="Uses" Binding="{Binding References}"/>
+                                <DataGridTextColumn Header="Correlated" Binding="{Binding Correlated}"/>
+                                <DataGridTextColumn Header="Input" Binding="{Binding InputRows, StringFormat=N0}"/>
+                                <DataGridTextColumn Header="Filtered" Binding="{Binding FilteredRows, StringFormat=N0}"/>
+                                <DataGridTextColumn Header="Output" Binding="{Binding OutputRows, StringFormat=N0}"/>
+                                <DataGridTextColumn Header="Bytes/row" Binding="{Binding RowBytes, StringFormat=N0}"/>
+                                <DataGridTextColumn Header="Pages" Binding="{Binding Pages, StringFormat=N0}"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <TextBlock Grid.Row="2" Text="{Binding Details}" Margin="0,7" TextWrapping="Wrap"/>
+                        <TabControl Grid.Row="3">
+                            <TabItem Header="Output columns">
+                                <DataGrid ItemsSource="{Binding Selected.Columns}">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Column" Binding="{Binding Name}"/>
+                                        <DataGridTextColumn Header="Type" Binding="{Binding Type}"/>
+                                        <DataGridTextColumn Header="Bytes" Binding="{Binding Bytes}"/>
+                                        <DataGridTextColumn Header="Nullable" Binding="{Binding Nullable}"/>
+                                        <DataGridTextColumn Header="Est. distinct" Binding="{Binding DistinctValues, StringFormat=N0}"/>
+                                        <DataGridTextColumn Header="Source columns" Binding="{Binding Lineage}"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </TabItem>
+                            <TabItem Header="Inputs">
+                                <DataGrid ItemsSource="{Binding Selected.Inputs}">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Alias" Binding="{Binding Alias}"/>
+                                        <DataGridTextColumn Header="Source" Binding="{Binding Source}"/>
+                                        <DataGridTextColumn Header="Block ID" Binding="{Binding BlockId}"/>
+                                        <DataGridTextColumn Header="Est. rows" Binding="{Binding Rows, StringFormat=N0}"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </TabItem>
+                            <TabItem Header="Block SQL">
+                                <TextBox Style="{StaticResource Preview}" Text="{Binding Selected.Sql, Mode=OneWay}"/>
+                            </TabItem>
+                            <TabItem Header="Rewrite">
+                                <TextBox Style="{StaticResource Preview}" Text="{Binding Preview, Mode=OneWay}"/>
+                            </TabItem>
+                        </TabControl>
+                    </Grid>
+                </TabItem>
                 <TabItem Header="_Optimised SQL">
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Top" Margin="12,10" Foreground="#476273" TextWrapping="Wrap"

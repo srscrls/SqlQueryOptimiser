@@ -16,6 +16,9 @@ public sealed class IndexScenarioOptimiser(IIndexAnalyser analyser) : IIndexScen
 {
     public IndexScenario Evaluate(DependencyAnalysis analysis, IReadOnlyList<IndexRecommendation> selected)
     {
+        if (analysis.Query.Blocks.HasBoundaries)
+            return new(JoinPlanner.Plan(analysis, new Dictionary<ReferenceId, FilterEstimate>()),
+                new Dictionary<ReferenceId, FilterEstimate>());
         var literals = analysis.Conditions.Where(c => c.LiteralFilter != null).ToLookup(c => c.Target, c => c.LiteralFilter);
         var additions = analysis.Query.UnderlyingTables.ToDictionary(r => r.Id, r => selected
             .Where(s => s.Table == analysis.Query.ResolvedObjects[r.Id].Name && s.Index.Eligible &&

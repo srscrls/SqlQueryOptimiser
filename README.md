@@ -78,6 +78,14 @@ ScriptDomDependencyAnalyser.Analyse consumes an ExpandedQuery without database a
 
 CandidateIndexes lists eligible rowstore indexes that cover all identified columns. Clustered indexes contain the full row. Nonclustered coverage includes key columns, included columns and implicit clustered keys. The catalog omits filtered indexes when their predicates are hidden. A candidate does not imply a seek or a cheaper plan. Binding warnings or incomplete expansion suppress suggestions for the query. Review diagnostics before relying on results.
 
+## Query blocks
+
+Analyse a single SELECT and open **Query blocks**. Select a row to inspect its inputs, output columns, source columns, inferred key, outer references and SQL. Parent IDs describe nesting. Input block IDs link each use of a CTE to its definition. Uses count syntactic references. Correlated row estimates apply to one invocation.
+
+The grid describes the query before block rewrites. Input rows follow the FROM clause, filtered rows follow WHERE, and output rows include grouping, DISTINCT and supported TOP limits. Local predicates use the filter estimator. Equality joins assume uniform overlapping values. Group estimates multiply independent distinct counts up to the input size. Missing statistics, recursive references and unsupported expressions can leave estimates blank. Width uses measured variable-length averages when available and declared sizes otherwise. Pages model full 8 KB pages with a 96-byte header and two-byte row slots. They estimate possible storage, not logical reads, a memory grant or an actual spool.
+
+**Rewrite** shows the SQL produced by the block analyser. A single-use CTE or derived table projecting direct columns from one base table can be flattened into a simple outer SELECT with optional inner joins. A comparison on a grouping key can also be copied below a simple GROUP BY while retaining the original predicate. Repeated references, correlation, outer joins, row limits, windows and set operations prevent these rewrites. Remaining boundaries suppress whole-query join ordering and page totals. **Optimised SQL** and **Compare** can still use a supported rewrite. No temporary tables or indexes are created by block analysis.
+
 ## Parameters and filtered indexes
 
 Expand **Parameters** on the right side of the SQL editor. Enter one assignment per line, then analyse the query again.

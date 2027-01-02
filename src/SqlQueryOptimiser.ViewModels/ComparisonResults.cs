@@ -36,7 +36,7 @@ public sealed class ComparisonResults
         var names = estimates.Keys.Concat(original.ReadsByTable.Keys).Concat(optimised.ReadsByTable.Keys)
             .Distinct(StringComparer.Ordinal);
         Reads = [
-            new("Total", original.LogicalReads, optimised.LogicalReads, estimates.Values.Sum()),
+            new("Total", original.LogicalReads, optimised.LogicalReads, estimates.Count == 0 ? null : estimates.Values.Sum()),
             .. names.Select(name => new ReadComparison(name, original.ReadsByTable.GetValueOrDefault(name),
                 optimised.ReadsByTable.GetValueOrDefault(name), estimates.TryGetValue(name, out var pages) ? pages : null))
         ];

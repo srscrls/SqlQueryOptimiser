@@ -107,7 +107,7 @@ public sealed class IndexSizeEstimator : IIndexSizeEstimator
     private static long DivideUp(long value, int divisor) => value == 0 ? 0 : (value - 1) / divisor + 1;
 
 
-    internal static int MaxBytes(ColumnMetadata column)
+    public static int MaxBytes(ColumnMetadata column)
     {
         if (column.MaxBytes is int length) return length;
         var type = column.SqlType.ToLowerInvariant().Split('(', ')');

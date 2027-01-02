@@ -36,6 +36,8 @@ public static class JoinPlanner
 
     public static JoinPlan Plan(DependencyAnalysis analysis, IReadOnlyDictionary<ReferenceId, FilterEstimate> costs)
     {
+        if (analysis.Query.Blocks.HasBoundaries)
+            return new("Separate query scopes remain. See Query blocks for estimates and rewrite details.", []);
         var joins = analysis.Conditions.Where(c => c.Join != null).ToArray();
         var tables = analysis.Query.UnderlyingTables.ToArray();
         if (joins.Length == 0 && (tables.Length != 1 || !(analysis.Conditions.Any(c => c.Alternatives.Count > 0 || c.Predicates.Any(p => p.Bound?.ParameterName != null))

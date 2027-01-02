@@ -26,6 +26,7 @@ public sealed record ExpandedQuery(
     IReadOnlyDictionary<ReferenceId, ObjectMetadata> ResolvedObjects,
     IReadOnlyList<Diagnostic> Diagnostics)
 {
+    public BlockReport Blocks { get; init; } = BlockReport.Empty;
     public QueryParameters Parameters { get; init; } = QueryParameters.Empty;
     public string? BindingSql { get; init; }
 

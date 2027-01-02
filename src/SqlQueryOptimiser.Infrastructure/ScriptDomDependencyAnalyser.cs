@@ -3,12 +3,14 @@ using SqlQueryOptimiser.Core.Analysis;
 
 namespace SqlQueryOptimiser.Infrastructure;
 
-public sealed class ScriptDomDependencyAnalyser(StringComparer? identifierComparer = null, IIndexAnalyser? indexAnalyser = null) : IDependencyAnalyser
+public sealed class ScriptDomDependencyAnalyser(StringComparer? identifierComparer = null, IIndexAnalyser? indexAnalyser = null,
+    IQueryBlockAnalyser? blocks = null) : IDependencyAnalyser
 {
     public DependencyAnalysis Analyse(ExpandedQuery query)
     {
         ArgumentNullException.ThrowIfNull(query);
-        return new Analysis(query, identifierComparer ?? StringComparer.OrdinalIgnoreCase, indexAnalyser ?? new IndexAnalyser()).Run();
+        var prepared = (blocks ?? new ScriptDomQueryBlockAnalyser(identifierComparer)).Analyse(query);
+        return new Analysis(prepared, identifierComparer ?? StringComparer.OrdinalIgnoreCase, indexAnalyser ?? new IndexAnalyser()).Run();
     }
 
     // Delay projection binding until a consumer requests the output. This avoids
@@ -33,6 +35,8 @@ public sealed class ScriptDomDependencyAnalyser(StringComparer? identifierCompar
     {
         private readonly Dictionary<ReferenceId, Dictionary<string, HashSet<ColumnUse>>> uses = [];
         public QueryParameters Parameters => query.Parameters;
+        public bool Reused(string name) => query.Blocks.Blocks.Any(b =>
+            b.Kind == BlockKind.Cte && b.References > 1 && comparer.Equals(name, b.Name));
         public AccessConditions Conditions { get; } = new(query.Parameters);
         private readonly Dictionary<ReferenceId, List<ColumnPredicate>> predicates = [];
         public void Record(ReferenceId id, ColumnPredicate predicate)
@@ -199,7 +203,9 @@ public sealed class ScriptDomDependencyAnalyser(StringComparer? identifierCompar
             {
                 var columns = Query(cte.QueryExpression, null);
                 analysis.Rename(columns, cte.Columns.Select(c => c.Value));
-                ctes[cte.ExpressionName.Value] = columns;
+                // Different consumers may apply mutually exclusive filters to the same definition.
+                ctes[cte.ExpressionName.Value] = analysis.Reused(cte.ExpressionName.Value)
+                    ? columns.Select(c => c with { Origin = null }).ToList() : columns;
             }
         }
 

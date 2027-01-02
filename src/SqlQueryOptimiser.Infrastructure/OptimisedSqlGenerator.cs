@@ -10,7 +10,8 @@ public sealed class OptimisedSqlGenerator : IOptimisedSqlGenerator
 
     public SqlPreview Generate(ExpandedQuery query, JoinPlan plan)
     {
-        if (plan.Steps.Count == 0) return Skip(plan.Summary);
+        if (plan.Steps.Count == 0) return query.Blocks.RewrittenSql is { } rewrite
+            ? new(rewrite, string.Join(" ", query.Blocks.Transformations)) : Skip(plan.Summary);
         var parser = new TSql170Parser(true);
         using var input = new StringReader(query.BindingSql ?? query.Original.Sql);
         if (parser.Parse(input, out var errors) is not TSqlScript

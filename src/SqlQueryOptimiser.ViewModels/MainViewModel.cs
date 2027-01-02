@@ -16,6 +16,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private CancellationTokenSource? operation;
     public AccessTabViewModel Filters { get; } = new();
     public FilterCostsViewModel FilterCosts { get; } = new();
+    public QueryBlocksViewModel QueryBlocks { get; } = new();
     public RecommendationsViewModel? Recommendations { get; }
     public AccessTabViewModel Joins { get; } = new();
     private ColumnRow[] allRows = [];
@@ -236,6 +237,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         Diagnostics = string.Join(Environment.NewLine, report.Diagnostics.Select(d => $"{d.Severity}: {d.Message}"));
         Filters.Load(report, joins: false);
         FilterCosts.Load(report);
+        QueryBlocks.Load(report.Analysis?.Query.Blocks);
         Recommendations?.Load(report);
         Joins.Load(report, joins: true);
         allRows = AnalysisRows.Create(report).ToArray();
@@ -243,7 +245,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         if (report.Analysis != null && generator != null)
         {
             OptimisedSql = generator.Generate(report.Analysis.Query, FilterCosts.Plan);
-            if (OptimisedSql.Sql.Length > 0 && FilterCosts.Plan.Steps.Count > 0)
+            if (OptimisedSql.Sql.Length > 0)
                 estimates = ComparisonResults.Estimates(report.Analysis.Query, FilterCosts.Plan);
         }
         FilterRows();
@@ -285,6 +287,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OptimisedSql = new("", "Analyse a query to generate SQL.");
         Filters.Load(null, joins: false);
         FilterCosts.Load(null);
+        QueryBlocks.Load(null);
         Recommendations?.Load(null);
         Joins.Load(null, joins: true);
         if (allRows.Length > 0)
