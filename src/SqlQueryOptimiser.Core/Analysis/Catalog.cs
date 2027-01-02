@@ -63,6 +63,10 @@ public sealed record IndexMetadata(
     public int? IntermediateLevels => Depth is > 0 ? Math.Max(Depth.Value - 2, 0) : null;
 }
 
+public sealed record ForeignKeyPair(string Column, string ReferencedColumn);
+public sealed record ForeignKeyMetadata(string Name, ObjectName Target, IReadOnlyList<ForeignKeyPair> Columns,
+    bool Trusted, bool Disabled);
+
 /// <summary>Missing definitions and unknown table sizes are represented by null.</summary>
 public sealed record ObjectMetadata(
     ObjectName Name,
@@ -70,4 +74,8 @@ public sealed record ObjectMetadata(
     IReadOnlyList<ColumnMetadata> Columns,
     IReadOnlyList<IndexMetadata> Indexes,
     string? DefinitionSql,
-    long? ApproximateTableRows);
+    long? ApproximateTableRows)
+{
+    public IReadOnlyList<ForeignKeyMetadata> ForeignKeys { get; init; } = [];
+    public bool HasSecurityPolicy { get; init; }
+}

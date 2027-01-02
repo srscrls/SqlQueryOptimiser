@@ -7,6 +7,7 @@ public sealed class QueryBlocksViewModel : INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged;
     private QueryBlock? selected;
+    public IReadOnlyList<ViewJoinDecision> ViewJoins { get; private set; } = [];
     public IReadOnlyList<QueryBlock> Blocks { get; private set; } = [];
     public string Summary { get; private set; } = "Analyse a SELECT to see query blocks.";
     public IMaterialisationPlan? Materialisation { get; private set; }
@@ -42,8 +43,10 @@ public sealed class QueryBlocksViewModel : INotifyPropertyChanged
 
     private static string List(IReadOnlyList<string> items) => items.Count == 0 ? "none identified" : string.Join(", ", items);
 
-    public void Load(BlockReport? report)
+    public void Load(BlockReport? report, IReadOnlyList<ViewJoinDecision>? viewJoins = null)
     {
+        ViewJoins = viewJoins ?? [];
+        PropertyChanged?.Invoke(this, new(nameof(ViewJoins)));
         Blocks = report?.Blocks ?? [];
         Preview = report?.RewrittenSql ?? "";
         Materialisation = report?.Materialisation;

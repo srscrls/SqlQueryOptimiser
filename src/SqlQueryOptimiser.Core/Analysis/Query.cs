@@ -19,6 +19,8 @@ public sealed record Diagnostic(
 /// <summary>Query is null when parsing failed.</summary>
 public sealed record ParseResult(ParsedQuery? Query, IReadOnlyList<Diagnostic> Diagnostics);
 
+public sealed record ViewJoinDecision(string View, string Alias, string Join, string Decision, string Reason);
+
 public sealed record ExpandedQuery(
     ParsedQuery Original,
     string ExpandedSql,
@@ -26,6 +28,7 @@ public sealed record ExpandedQuery(
     IReadOnlyDictionary<ReferenceId, ObjectMetadata> ResolvedObjects,
     IReadOnlyList<Diagnostic> Diagnostics)
 {
+    public IReadOnlyList<ViewJoinDecision> ViewJoins { get; init; } = [];
     public CpuProfile Cpu { get; init; } = CpuProfile.Default;
     public BlockReport Blocks { get; init; } = BlockReport.Empty;
     public QueryParameters Parameters { get; init; } = QueryParameters.Empty;

@@ -22,7 +22,22 @@ public sealed class ScriptDomQueryExpander(IObjectCatalog catalog, StringCompare
         private readonly List<Diagnostic> diagnostics = [];
         private readonly List<ObjectName> path = [];
         private readonly List<string> annotations = [];
-        private QuerySpecification? caller;
+        private readonly List<ViewJoinDecision> decisions = [];
+        private readonly Dictionary<TSqlFragment, QuerySpecification> callers = [];
+
+        private void Register(TSqlFragment script)
+        {
+            var visitor = new JoinDiagnostics(comparer, diagnostics);
+            script.Accept(visitor);
+            foreach (var (node, owner) in visitor.Owners) callers[node] = owner;
+        }
+
+        private async Task<ObjectMetadata?> Lookup(ObjectName name)
+        {
+            if (!cache.TryGetValue(name, out var metadata))
+                cache[name] = metadata = await catalog.FindAsync(name, token);
+            return metadata;
+        }
         private int lastId;
 
         public async Task<ExpandedQuery> RunAsync(ParsedQuery query)
@@ -31,9 +46,7 @@ public sealed class ScriptDomQueryExpander(IObjectCatalog catalog, StringCompare
             references.AddRange(query.References);
             lastId = references.Count == 0 ? 0 : references.Max(r => r.Id.Value);
             var script = Parse(query.Sql, out var errors);
-            if (script.Batches is [{ Statements: [SelectStatement { WithCtesAndXmlNamespaces: null,
-                    QueryExpression: QuerySpecification specification }] }])
-                caller = specification;
+            if (errors.Count == 0) Register(script);
             var sites = ReferenceVisitor.Collect(script, comparer);
             var edits = new List<SqlEdit>();
             var aligned = errors.Count == 0 && sites.Select(s => s.Name).SequenceEqual(references.Select(r => r.Name));
@@ -43,7 +56,8 @@ public sealed class ScriptDomQueryExpander(IObjectCatalog catalog, StringCompare
             var preview = SqlEdit.Apply(query.Sql, edits);
             if (annotations.Count > 0)
                 preview += Environment.NewLine + string.Join(Environment.NewLine, annotations);
-            return RedundantJoinEliminator.Apply(new(query, preview, references, resolved, diagnostics), comparer);
+            return RedundantJoinEliminator.Apply(new ExpandedQuery(query, preview, references, resolved, diagnostics)
+                { ViewJoins = decisions }, comparer);
         }
 
         private async Task VisitAsync(ObjectReference reference, SqlOccurrence? site, string sql, List<SqlEdit> edits)
@@ -51,8 +65,7 @@ public sealed class ScriptDomQueryExpander(IObjectCatalog catalog, StringCompare
             token.ThrowIfCancellationRequested();
             void Warn(string message) => diagnostics.Add(new(DiagnosticSeverity.Warning, message, reference.Id));
 
-            if (!cache.TryGetValue(reference.Name, out var metadata))
-                cache[reference.Name] = metadata = await catalog.FindAsync(reference.Name, token);
+            var metadata = await Lookup(reference.Name);
             if (metadata is null)
             {
                 Warn($"Cannot resolve {reference.Name.Name}.");
@@ -89,19 +102,35 @@ public sealed class ScriptDomQueryExpander(IObjectCatalog catalog, StringCompare
             }
 
             var module = statements[0];
-            if (reference.ExpandedFrom == null && caller != null && site != null &&
+            if (site != null && callers.TryGetValue(site.Node, out var caller) &&
                 module is ViewStatementBody view && view.SelectStatement.QueryExpression is QuerySpecification viewQuery &&
                 (metadata.Columns.Count == 0 || metadata.Columns.Count == viewQuery.SelectElements.Count))
             {
                 var pruning = new List<SqlEdit>();
                 var ordinals = new List<int>();
-                ViewPruner.Prune(caller, site, view, definition, pruning, ordinals, comparer);
+                var label = $"{metadata.Name.Name} #{reference.Id.Value}";
+                var pending = new List<ViewJoinDecision>();
+                await ViewPruner.PruneAsync(caller, site, view, definition, pruning, ordinals, comparer,
+                    Lookup, label, pending);
+                if (pending.Count == 0 && viewQuery.FromClause?.TableReferences is [QualifiedJoin tree])
+                {
+                    for (QualifiedJoin? join = tree; join != null; join = join.FirstTableReference as QualifiedJoin)
+                    {
+                        var right = join.SecondTableReference;
+                        var alias = (right as TableReferenceWithAlias)?.Alias?.Value ??
+                            (right as NamedTableReference)?.SchemaObject.BaseIdentifier.Value ?? "Expression";
+                        pending.Add(new(label, alias, join.QualifiedJoinType.ToString(), "Retained",
+                            "The view projection or caller scope could not be safely reduced."));
+                    }
+                }
+                if (pruning.Count == 0) decisions.AddRange(pending);
                 if (pruning.Count > 0)
                 {
                     var reduced = SqlEdit.Apply(definition, pruning);
                     var parsed = Parse(reduced, out var parseErrors);
                     if (parseErrors.Count == 0 && parsed.Batches is [{ Statements: [ViewStatementBody pruned] }])
                     {
+                        decisions.AddRange(pending);
                         // Keep the catalog cache intact. Another alias may need different outputs.
                         resolved[reference.Id] = metadata with
                         {
@@ -114,6 +143,7 @@ public sealed class ScriptDomQueryExpander(IObjectCatalog catalog, StringCompare
                 }
             }
 
+            if (module is ViewStatementBody) Register(module);
             var nested = new List<SqlEdit>();
             SqlEdit.BindArguments(module, site, sql, edits, nested, comparer);
             path.Add(metadata.Name);

@@ -88,6 +88,7 @@ public sealed class SqlObjectCatalog(IDbConnectionFactory connections) : IObject
         };
         var definition = reader.IsDBNull(4) ? null : reader.GetString(4);
         long? rows = reader.IsDBNull(5) ? null : reader.GetInt64(5);
+        var secured = reader.FieldCount > 6 && reader.GetBoolean(6);
 
         await reader.NextResultAsync(token);
         var columns = new List<ColumnMetadata>();
@@ -154,7 +155,24 @@ public sealed class SqlObjectCatalog(IDbConnectionFactory connections) : IObject
                     indexes[i] = indexes[i] with { AverageRowsPerLeadingValue = steps.Sum(h => h.Range + h.Equal) / distinct };
             }
         }
-        return new(name, kind, columns, indexes, definition, rows);
+        var foreignKeys = new List<ForeignKeyMetadata>();
+        if (await reader.NextResultAsync(token))
+        {
+            List<ForeignKeyPair>? pairs = null;
+            while (await reader.ReadAsync(token))
+            {
+                var constraint = reader.GetString(0);
+                if (pairs == null || foreignKeys[^1].Name != constraint)
+                {
+                    pairs = [];
+                    foreignKeys.Add(new(constraint, new(reader.GetString(1), reader.GetString(2), name.Database),
+                        pairs, !reader.GetBoolean(3), reader.GetBoolean(4)));
+                }
+                pairs.Add(new(reader.GetString(5), reader.GetString(6)));
+            }
+        }
+        return new(name, kind, columns, indexes, definition, rows)
+            { ForeignKeys = foreignKeys, HasSecurityPolicy = secured };
     }
 
     // Aggregate before joining index columns so composite keys and INCLUDEs count once.
@@ -203,7 +221,8 @@ public sealed class SqlObjectCatalog(IDbConnectionFactory connections) : IObject
         SELECT o.name, SCHEMA_NAME(o.schema_id), DB_NAME(), o.type, m.definition,
                CASE WHEN o.type = 'U' THEN
                   (SELECT SUM(p.rows) FROM sys.partitions p
-                   WHERE p.object_id = o.object_id AND p.index_id IN (0, 1)) END
+                   WHERE p.object_id = o.object_id AND p.index_id IN (0, 1)) END,
+               {(histogram ? "CONVERT(bit, CASE WHEN EXISTS (SELECT 1 FROM sys.security_predicates sp WHERE sp.target_object_id=o.object_id) THEN 1 ELSE 0 END)" : "CONVERT(bit,1)")}
         FROM sys.objects o
         LEFT JOIN sys.sql_modules m ON m.object_id = o.object_id
         WHERE o.object_id = @id AND o.type IN ('U','V','FN','IF','TF');
@@ -239,6 +258,15 @@ public sealed class SqlObjectCatalog(IDbConnectionFactory connections) : IObject
         WHERE i.object_id = @id AND i.index_id > 0 AND i.is_hypothetical = 0
           AND (i.has_filter = 0 OR i.filter_definition IS NOT NULL)
         ORDER BY i.index_id, ic.key_ordinal, ic.index_column_id;
-        {(histogram ? HistogramSql : "")}
+        {(histogram ? HistogramSql : "SELECT 1 WHERE 1=0;")}
+        SELECT fk.name,OBJECT_NAME(fk.referenced_object_id),OBJECT_SCHEMA_NAME(fk.referenced_object_id),
+               fk.is_not_trusted,fk.is_disabled,COL_NAME(k.parent_object_id,k.parent_column_id),
+               COL_NAME(k.referenced_object_id,k.referenced_column_id)
+        FROM sys.foreign_keys fk
+        JOIN sys.foreign_key_columns k ON k.constraint_object_id=fk.object_id
+        WHERE fk.parent_object_id=@id AND fk.is_not_for_replication=0
+          AND HAS_PERMS_BY_NAME(QUOTENAME(OBJECT_SCHEMA_NAME(fk.referenced_object_id))+'.'+
+              QUOTENAME(OBJECT_NAME(fk.referenced_object_id)), 'OBJECT','VIEW DEFINITION')=1
+        ORDER BY fk.object_id,k.constraint_column_id;
         """;
 }

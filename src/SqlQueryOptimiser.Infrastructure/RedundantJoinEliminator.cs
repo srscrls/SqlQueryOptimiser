@@ -122,6 +122,9 @@ internal static class RedundantJoinEliminator
         return query with
         {
             ExpandedSql = flattened, BindingSql = flattened,
+            ViewJoins = [.. query.ViewJoins, .. replacements.Select(r =>
+                new ViewJoinDecision($"{root.Name.Name} #{root.Id.Value}", r.Key, "INNER", "Removed",
+                    $"Same base row as {r.Value} through a non-null unique key."))],
             References = keep.Select(r => r with { ExpandedFrom = null }).ToArray(),
             ResolvedObjects = keep.ToDictionary(r => r.Id, r => objects[r.Id])
         };

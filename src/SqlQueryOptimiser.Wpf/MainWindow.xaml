@@ -793,6 +793,23 @@
                                     <TextBox Grid.Row="3" Style="{StaticResource Preview}" Text="{Binding Strategy.Sql, Mode=OneWay}"/>
                                 </Grid>
                             </TabItem>
+                            <TabItem Header="View joins">
+                                <DataGrid ItemsSource="{Binding ViewJoins}" ToolTip="Join decisions for all expanded view occurrences">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="View occurrence" Binding="{Binding View}"/>
+                                        <DataGridTextColumn Header="Alias" Binding="{Binding Alias}"/>
+                                        <DataGridTextColumn Header="Join" Binding="{Binding Join}"/>
+                                        <DataGridTextColumn Header="Decision" Binding="{Binding Decision}"/>
+                                        <DataGridTextColumn Header="Reason" Binding="{Binding Reason}" Width="*" MinWidth="300">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="TextWrapping" Value="Wrap"/>
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </TabItem>
                             <TabItem Header="Output columns">
                                 <DataGrid ItemsSource="{Binding Selected.Columns}">
                                     <DataGrid.Columns>

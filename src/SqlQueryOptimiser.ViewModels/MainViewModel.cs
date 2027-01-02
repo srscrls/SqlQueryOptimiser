@@ -276,7 +276,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         Diagnostics = string.Join(Environment.NewLine, report.Diagnostics.Select(d => $"{d.Severity}: {d.Message}"));
         Filters.Load(report, joins: false);
         FilterCosts.Load(report);
-        QueryBlocks.Load(report.Analysis?.Query.Blocks);
+        QueryBlocks.Load(report.Analysis?.Query.Blocks, report.Analysis?.Query.ViewJoins);
         SearchResults = report.Analysis?.Query.Blocks.Search ?? CombinationSearch.Empty;
         Recommendations?.Load(report);
         Joins.Load(report, joins: true);
