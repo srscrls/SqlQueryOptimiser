@@ -143,6 +143,9 @@
                 <TabItem Header="_Optimised SQL" Tag="VERIFY">
                     <views:OptimisedSqlView/>
                 </TabItem>
+                <TabItem Header="Cardinality">
+                    <views:CardinalityView/>
+                </TabItem>
                 <TabItem Header="Co_mparison">
                     <views:ComparisonView/>
                 </TabItem>

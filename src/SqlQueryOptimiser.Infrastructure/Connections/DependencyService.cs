@@ -19,6 +19,7 @@ public sealed class DependencyService(IDatabaseBrowser browser, IQueryParser par
         var result = await Task.Run(() => analyser.Analyse(expanded), token).ConfigureAwait(false);
         var report = new DependencyReport(result, [.. parsed.Diagnostics, .. expanded.Diagnostics, .. result.Diagnostics])
         {
+            Cardinality = await Task.Run(() => CardinalityProbes.Prepare(result), token).ConfigureAwait(false),
             Relationships = await RelationshipAnalysis.InspectAsync(result.Query, null, token).ConfigureAwait(false)
         };
         if ((server.RecommendationCompression == IndexCompression.None && catalog is not IFilteredIndexSampler) ||

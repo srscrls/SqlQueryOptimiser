@@ -16,6 +16,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private CancellationTokenSource? operation;
     public AccessTabViewModel Filters { get; } = new();
     public FilterCostsViewModel FilterCosts { get; } = new();
+    private DependencyAnalysis? profileAnalysis;
+    public CardinalityViewModel Cardinality { get; } = new();
+    public AsyncCommand ProfileCommand { get; }
     private ExpandedQuery? relationshipQuery;
     public RelationshipsViewModel Relationships { get; } = new();
     public AsyncCommand ValidateRelationshipsCommand { get; }
@@ -45,6 +48,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
         CompareStrategyCommand = new(() => RunAsync(CompareStrategyAsync), () => IsIdle && Database != null &&
             comparisonService != null && QueryBlocks.Strategy is { Available: true } strategy &&
             (strategy.Plan == null || comparisonService is IMaterialisationComparison));
+        ProfileCommand = new(() => RunAsync(ProfileAsync), () => IsIdle && Database != null &&
+            browser is ICardinalitySource && profileAnalysis != null && Cardinality.CanRun);
+        Cardinality.PropertyChanged += (_, _) => ProfileCommand.Refresh();
         ValidateRelationshipsCommand = new(() => RunAsync(ValidateRelationshipsAsync),
             () => IsIdle && Database != null && browser is IRelationshipValidator &&
                 relationshipQuery != null && Relationships.Report.Findings.Count > 0);
@@ -274,6 +280,18 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     private ServerConnection QueryConnection => Connection with { Parameters = QueryParameters.Parse(ParameterText), Cpu = Cpu };
 
+    private async Task ProfileAsync(CancellationToken token)
+    {
+        var snapshot = profileAnalysis!;
+        var profiler = ((ICardinalitySource)browser).GetProfiler(QueryConnection, Database!);
+        Status = "Verifying table sizes and counting rows…";
+        var result = await profiler.ProfileAsync(snapshot, Cardinality.Policy!, token);
+        token.ThrowIfCancellationRequested();
+        if (!ReferenceEquals(snapshot, profileAnalysis)) return;
+        Cardinality.Load(result);
+        Status = result.Diagnostics.Count == 0 ? "Actual row counts complete." : "Counts skipped. See Cardinality.";
+    }
+
     private async Task ValidateRelationshipsAsync(CancellationToken token)
     {
         var query = relationshipQuery!;
@@ -293,6 +311,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         Diagnostics = string.Join(Environment.NewLine, report.Diagnostics.Select(d => $"{d.Severity}: {d.Message}"));
         Filters.Load(report, joins: false);
         FilterCosts.Load(report);
+        profileAnalysis = report.Analysis;
+        Cardinality.Load(report.Cardinality);
         relationshipQuery = report.Analysis?.Query;
         Relationships.Load(report.Relationships);
         QueryBlocks.Load(report.Analysis?.Query.Blocks, report.Analysis?.Query.ViewJoins);
@@ -410,6 +430,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OptimisedSql = new("", "Analyse a query to generate SQL.");
         Filters.Load(null, joins: false);
         FilterCosts.Load(null);
+        profileAnalysis = null;
+        Cardinality.Load(CardinalityAnalysis.Empty);
         relationshipQuery = null;
         Relationships.Load(RelationshipReport.Empty);
         QueryBlocks.Load(null);
@@ -442,6 +464,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         CompareCommand.Refresh();
         CompareMaterialisedCommand.Refresh();
         CompareStrategyCommand.Refresh();
+        ProfileCommand.Refresh();
         ValidateRelationshipsCommand.Refresh();
         CalibrateCpuCommand.Refresh();
         CompareCombinationCommand.Refresh();

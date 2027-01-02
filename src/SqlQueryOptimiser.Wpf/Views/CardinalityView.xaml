@@ -1,0 +1,33 @@
+<UserControl x:Class="SqlQueryOptimiser.Wpf.Views.CardinalityView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <DockPanel Margin="10,6">
+        <WrapPanel DockPanel.Dock="Top">
+            <Button Content="Run counts" Command="{Binding ProfileCommand}" Background="#006D65" Foreground="White"/>
+            <Label Content="Max rows per table" Target="{Binding ElementName=Limit}" Margin="10,0,2,0"/>
+            <TextBox x:Name="Limit" Text="{Binding Cardinality.Limit,UpdateSourceTrigger=PropertyChanged}"
+                     Width="108" IsEnabled="{Binding IsIdle}"/>
+            <CheckBox Content="Show unfiltered tables" Margin="14,0,0,0" VerticalAlignment="Center"
+                      IsChecked="{Binding Cardinality.ShowTables}"/>
+        </WrapPanel>
+        <TextBlock DockPanel.Dock="Top" Text="{Binding Cardinality.Summary}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="2,6"/>
+        <TextBlock DockPanel.Dock="Bottom" TextWrapping="Wrap" Foreground="#346275" Margin="2,6,2,0"
+                   Text="Each join counts the cumulative output in its scope. Difference = actual − estimate. Checks may scan whole tables and large joins. Counts are separate statements and can change with concurrent writes."/>
+        <Expander DockPanel.Dock="Bottom" Header="Selected count SQL" Margin="0,5,0,0">
+            <TextBox Style="{StaticResource Preview}" Height="116" Text="{Binding Cardinality.Selected.CountSql, Mode=OneWay}"/>
+        </Expander>
+        <DataGrid ItemsSource="{Binding Cardinality.Rows}" SelectedItem="{Binding Cardinality.Selected,Mode=TwoWay}"
+                  CanUserSortColumns="False">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Stage" Binding="{Binding Operation}" MinWidth="90"/>
+                <DataGridTextColumn Header="Scope" Binding="{Binding Scope}"/>
+                <DataGridTextColumn Header="Table / condition" Binding="{Binding Label}" Width="300" MinWidth="140"/>
+                <DataGridTextColumn Header="Estimated" Binding="{Binding Estimated,StringFormat=N2,TargetNullValue=—}" MinWidth="96"/>
+                <DataGridTextColumn Header="Actual" Binding="{Binding Actual,StringFormat=N0,TargetNullValue=—}" MinWidth="88"/>
+                <DataGridTextColumn Header="Difference" Binding="{Binding Difference,StringFormat=N2,TargetNullValue=—}" MinWidth="100"/>
+                <DataGridTextColumn Header="Error" Binding="{Binding RelativeError,StringFormat=P1,TargetNullValue=—}" MinWidth="82"/>
+                <DataGridTextColumn Header="Assessment" Binding="{Binding Assessment}" MinWidth="130"/>
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</UserControl>

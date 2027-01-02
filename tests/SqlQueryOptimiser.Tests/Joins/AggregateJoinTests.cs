@@ -81,6 +81,21 @@ public class AggregateJoinTests : IObjectCatalog
     }
 
     [Fact]
+    public async Task ProfilePreservesDerivedGroupAndNestedViewAliasScopes()
+    {
+        var analysis = await Analyse(Nested);
+        var result = CardinalityProbes.Prepare(analysis);
+        Assert.Empty(result.Diagnostics);
+        Assert.Equal(["Query", "v"], result.Stages.Where(s => s.Operation == "Filter").Select(s => s.Scope));
+        var group = Assert.Single(result.Stages, s => s.Operation == "Group by");
+        Assert.Equal("h", group.Scope);
+        Assert.Contains("GROUP BY [v].[OwnerId], [t].[ItemId]", group.CountSql);
+        Assert.DoesNotContain("SUM(", result.Stages.Last().CountSql);
+        Assert.DoesNotContain("FORCESEEK", result.Stages.Last().CountSql);
+        Assert.Equal(analysis.Query.Blocks.AggregatePlan!.Steps.Last().OutputRows, result.Stages.Last().Estimated);
+    }
+
+    [Fact]
     public async Task ReversesExpandedViewAndPlacesTradesAfterOwner()
     {
         var analysis = await Analyse(Nested);

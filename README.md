@@ -54,7 +54,17 @@ The [analysis contracts](src/SqlQueryOptimiser.Core/Contracts) define the pipeli
 4. IEstimatedPlanProvider retrieves the original estimated plan. ICardinalityProfiler separates estimates from observed counts.
 5. IQueryOptimiser proposes rewrites for later equivalence and performance checks. Ordered plan inputs represent the join tree.
 
-Profiling defaults to estimates only. ProfilingPolicy.AllowLiveCounts(100000) illustrates an inclusive limit of 100,000 rows per underlying table. Unknown sizes, incomplete resolution and oversized tables must block live probes. The example limit is not a default. The infrastructure implementation will need to enforce these checks before running probes.
+## Actual cardinality
+
+After analysis, open **Verify → Cardinality**. Select a stage and expand **Selected count SQL** to inspect the read-only statement. Estimates come from the application's model. **Run counts** is opt-in and uses the current database and parameter values. It issues separate generated COUNT_BIG statements without executing the submitted projection or applying any index suggestions. The measurements are logical intermediate row counts for the proposed join order, independent of the physical operators SQL Server chooses.
+
+- **Predicate** measures a single conjunct in isolation. **Filter** measures the combined local predicates. **Show unfiltered tables** also displays base counts.
+- Each join counts all rows produced through that step within its scope, including duplicate matches and null-extended rows from supported left joins. **Group by** counts groups, including NULL keys. Counts precede final ordering, TOP and pagination.
+- Difference is observed rows minus estimated rows. Relative error divides that difference by estimated rows. A dash indicates an unavailable estimate or an undefined percentage. The estimates and generated plan stay unchanged.
+
+The initial editable limit is 100,000 rows per distinct base table before filters. Each table is checked with a bounded count up to the limit plus one. If any exceeds the limit, no stage probes run. Choose a limit appropriate for the database. A table limit cannot bound the size of intermediate joins. Statements may be expensive and may observe concurrent changes. Cancel stops the run. Each command times out after 120 seconds.
+
+Supported shapes include local base tables, simple comparisons and supplied parameters, supported join plans, ordinary column grouping and the grouped derived-table plan. Incomplete metadata, row-level security, cross-database references, unsupported predicates, HAVING, grouping sets and unsupported nested scopes skip profiling. Diagnostics explain skipped runs.
 
 ## Parsing T-SQL
 
