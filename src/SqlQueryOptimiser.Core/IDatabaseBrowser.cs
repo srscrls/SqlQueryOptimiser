@@ -4,6 +4,7 @@ namespace SqlQueryOptimiser.Core;
 
 public sealed record ServerConnection(string Name, bool TrustServerCertificate = false)
 {
+    public IndexCompression RecommendationCompression { get; init; }
     public bool SampleIndexSizes { get; init; } = true;
 }
 
@@ -18,4 +19,7 @@ public interface IDependencyService
     Task<DependencyReport> AnalyseAsync(ServerConnection server, string database, string sql, CancellationToken token);
 }
 
-public sealed record DependencyReport(DependencyAnalysis? Analysis, IReadOnlyList<Diagnostic> Diagnostics);
+public sealed record DependencyReport(DependencyAnalysis? Analysis, IReadOnlyList<Diagnostic> Diagnostics)
+{
+    public IReadOnlyList<IndexRecommendation>? Recommendations { get; init; }
+}

@@ -56,10 +56,11 @@ public sealed class RecommendationRow(IndexRecommendation candidate, string scri
             var s = candidate.Size;
             return $"""
                 {candidate.Index.Name}
+                Compression   {candidate.Index.Compression.ToString().ToUpperInvariant()}   {(s.Sample != null ? $"Measured on {s.Sample.Rows:N0} temporary rows" : candidate.Index.Compression != IndexCompression.None ? "Sample unavailable. Using uncompressed estimates." : "")}
                 Implicit locator   {(s.ImplicitColumns.Count == 0 ? "Already in index" : string.Join(", ", s.ImplicitColumns))}
-                Leaf   8,096 × {s.LeafUtilisation:P2} / ({s.LeafBytes} bytes + 2 slot) → {s.RowsPerPage:N0} rows/page
+                Leaf   8,096 × {s.LeafUtilisation:P2} / ({s.EffectiveLeafBytes:N2} bytes + 2 slot) → {s.RowsPerPage:N0} rows/page
                 {s.Rows:N0} rows / {s.RowsPerPage:N0} rounded up → {s.Leaves:N0} leaf pages
-                Branch   8,096 / ({s.BranchBytes} bytes + 2 slot) → {s.Fanout:N0} children/page
+                Branch   8,096 / ({s.EffectiveBranchBytes:N2} bytes + 2 slot) → {s.Fanout:N0} children/page{(s.Sample is { BranchBytes: null } ? " (uncompressed fallback)" : "")}
                 {s.BranchPages:N0} upper pages   •   Depth {s.Depth}   •   {s.Bytes:N0} bytes
                 {(s.Leaves <= 1 ? "Single leaf or empty index" : s.PeerCount == 0 ? "Packed fallback. No eligible peers." : $"Median utilisation of {s.PeerCount} other indexes.")}
                 {(s.VariableWidth ? string.Join(", ", s.WidthDetails) : "Fixed-width columns.")}
@@ -111,7 +112,7 @@ public sealed class RecommendationsViewModel(IIndexRecommender recommender, IInd
     {
         analysis = report?.Diagnostics.Any(d => d.Severity != DiagnosticSeverity.Information) == false ? report.Analysis : null;
         Baseline = analysis == null ? null : optimiser.Evaluate(analysis, []);
-        Rows = analysis == null ? [] : recommender.Suggest(analysis)
+        Rows = analysis == null ? [] : (report?.Recommendations ?? recommender.Suggest(analysis))
             .Select(r => new RecommendationRow(r, scripts.Generate(r), Recalculate)).ToArray();
         Selected = Rows.FirstOrDefault();
         Recalculate();

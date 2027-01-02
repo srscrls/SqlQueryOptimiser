@@ -306,8 +306,21 @@
             <DockPanel Background="White">
                 <DockPanel DockPanel.Dock="Top" Height="44">
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="8,6">
+                        <TextBlock Text="Proposed compression" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <ComboBox ItemsSource="{Binding CompressionModes}" SelectedItem="{Binding RecommendationCompression, Mode=TwoWay}"
+                                  Width="76" VerticalContentAlignment="Center" Margin="0,0,12,0"
+                                  ToolTip="ROW and PAGE use temporary samples when sampling is enabled.">
+                            <ComboBox.Style>
+                                <Style TargetType="ComboBox">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding SampleIndexSizes}" Value="False"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
+                                        <DataTrigger Binding="{Binding IsBusy}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ComboBox.Style>
+                        </ComboBox>
                         <CheckBox Content="Sample index sizes" IsChecked="{Binding SampleIndexSizes, Mode=TwoWay}" IsEnabled="{Binding IsIdle}" VerticalAlignment="Center" Margin="0,0,16,0"
-                                  ToolTip="Read sample column lengths and index page utilisation. SQL Server may scan smaller indexes. Clear for metadata-only sizing."/>
+                                  ToolTip="Read column widths and page utilisation. Compressed indexes use temporary copies of up to 32,768 rows in tempdb. Clear for metadata-only sizing."/>
                         <Button Content="_Open SQL file…" Click="OpenFile" IsEnabled="{Binding IsIdle}" Margin="0,0,8,0"/>
                         <Button Content="Cancel" Command="{Binding CancelCommand}" Visibility="{Binding IsBusy, Converter={StaticResource Visible}}"/>
                         <Button Content="_Analyse   Ctrl+Enter" Background="#006D65" Foreground="White" Command="{Binding AnalyseCommand}"
@@ -665,6 +678,7 @@
                                 </DataGridTemplateColumn>
                                 <DataGridTextColumn Header="Table" Binding="{Binding Table}" Width="Auto"/>
                                 <DataGridTextColumn Header="Purpose" Binding="{Binding Candidate.Purpose}" Width="Auto"/>
+                                <DataGridTextColumn Header="Compression" Binding="{Binding Candidate.Index.Compression}" Width="Auto"/>
                                 <DataGridTextColumn Header="Keys" Binding="{Binding Keys}" Width="Auto"/>
                                 <DataGridCheckBoxColumn Header="Used" Binding="{Binding Used, Mode=OneWay}" ElementStyle="{StaticResource Flag}" Width="Auto"/>
                                 <DataGridTextColumn Header="Current pages" Binding="{Binding ExistingPages, StringFormat=N2, TargetNullValue=—}" Width="Auto"/>

@@ -125,12 +125,22 @@ Candidate keys use equality predicates, range bounds, join keys and eligible sca
 
 Sizing follows the [SQL Server nonclustered index sizing model](https://learn.microsoft.com/en-us/sql/relational-databases/databases/estimate-the-size-of-a-nonclustered-index?view=sql-server-ver17). The model assumes an uncompressed single tree with 8,096 usable bytes per page and two-byte slots. The leaf includes the row locator. Nonunique indexes also carry it on upper levels. Included columns stay at the leaf. Upper levels use packed pages and round up until only the root remains. Measured page counts and depth remain authoritative for existing indexes.
 
-**Sample index sizes** is on by default. It adds two optional read-only measurements during analysis. Each has a five-second command timeout. The calculator shows the source of each width and the utilisation in **Size and SQL**.
+**Sample index sizes** is on by default. It adds two source measurements during analysis, each with a five-second command timeout. Compressed indexes can also require temporary index builds as described below. The calculator shows the source of each width and the utilisation in **Size and SQL**.
 
 - SQL Server averages DATALENGTH over up to 8,192 rows, using repeatable page sampling on larger tables. NULL contributes zero payload bytes. MAX values longer than 8,000 bytes use a 24-byte in-row placeholder. Only aggregate widths are returned. Sampling requires SELECT access. Missing samples fall back to half the declared maximum or 24 bytes for MAX.
 - Leaf capacity uses the median page utilisation of other enabled, unfiltered nonclustered indexes on the same table with at least eight leaf pages. Partition averages are weighted by page count. The target index never supplies its own density. A single leaf or no eligible peers uses packed capacity. [SQL Server physical statistics in SAMPLED mode](https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-views/sys-dm-db-index-physical-stats-transact-sql?view=sql-server-ver17) can scan every page of small indexes, so sampling can increase I/O and warm the cache before a comparison.
 
-These measurements approximate the table's current storage patterns. A newly built index may have different density. Compression, off-row storage, partition boundaries, maintenance history and allocation metadata are outside the model.
+These measurements approximate the table's current storage patterns. A newly built index may have different density. Off-row storage, partition boundaries, maintenance history and allocation metadata are outside the model.
+
+### ROW and PAGE compression
+
+Choose **Proposed compression** before analysing to simulate NONE (default), ROW or PAGE for proposed indexes. The selected setting is reflected in the SQL preview. Existing indexes use their own partition settings. Clear **Sample index sizes** to disable temporary builds and revert proposals to NONE.
+
+With sampling enabled, eligible compressed nonclustered indexes are profiled on session-local temporary tables in tempdb. This reads source values for the key, includes and clustered locator. Each sample is limited to 32,768 rows and a 16 MiB projected payload budget based on declared widths. Temporary indexes, sorting and other overhead can require additional space. Only aggregates return to the client. No permanent indexes or tables are created. Each sample command has a ten-second timeout.
+
+SQL Server builds the requested index on the sample. Occupied leaf bytes per record include page dictionary and prefix overhead. The estimator uses the measured width, a separate slot allowance and the median utilisation of eligible peers. The first branch level supplies fanout when available. The actual target's page count and density are excluded from its prediction. Sample order, skew, page splits and small samples can affect accuracy. These are storage and logical read estimates. They exclude compression CPU costs.
+
+Mixed partition modes, filtered indexes, MAX or legacy LOB projections, missing permissions or unavailable samples use the ordinary uncompressed width estimate. Missing upper levels use the ordinary branch width. Review **Size and SQL** for fallback information before using a preview.
 
 ## Index rows and storage
 

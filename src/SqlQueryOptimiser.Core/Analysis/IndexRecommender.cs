@@ -13,7 +13,7 @@ public interface IIndexScriptGenerator
     string Generate(IndexRecommendation recommendation);
 }
 
-public sealed class IndexRecommender(IIndexSizeEstimator sizing) : IIndexRecommender
+public sealed class IndexRecommender(IIndexSizeEstimator sizing, IndexCompression compression = IndexCompression.None) : IIndexRecommender
 {
     public IReadOnlyList<IndexRecommendation> Suggest(DependencyAnalysis analysis)
     {
@@ -82,11 +82,12 @@ public sealed class IndexRecommender(IIndexSizeEstimator sizing) : IIndexRecomme
                         keys.Select(k => new IndexKey(k)).ToArray(), included, null, false, table.ApproximateTableRows,
                         AverageRowsPerLeadingValue: stats?.AverageRowsPerLeadingValue)
                     {
+                        Compression = compression,
                         Histogram = stats?.Histogram ?? []
                     };
                     if (sizing.Estimate(table, index) is not { } size) return;
                     // A wider key with the same usable prefix may already provide a cheaper covering path.
-                    if (related.Any(i => i.OrderedKeys.Take(keys.Length).Select(k => k.Column).SequenceEqual(keys)
+                    if (compression == IndexCompression.None && related.Any(i => i.OrderedKeys.Take(keys.Length).Select(k => k.Column).SequenceEqual(keys)
                         && i.LeafPages <= size.Leaves && i.Depth <= size.Depth &&
                         (included.Length == 0 || CoveringIndexes.Missing(table, i, dependency.Columns, StringComparer.Ordinal).Length == 0)))
                         return;

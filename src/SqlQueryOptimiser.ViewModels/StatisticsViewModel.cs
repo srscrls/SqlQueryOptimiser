@@ -32,7 +32,11 @@ public sealed class StatisticsViewModel
         seek = cost?.Assessment ?? seek;
         var stats = index.Statistics;
         Title = string.Join(".", new[] { table.Name.Schema, table.Name.Name }.OfType<string>()) + $"   /   {index.Name}";
-        Overview = $"Leading key   {index.OrderedKeys.FirstOrDefault()?.Column ?? "—"}     •     Unique   {(index.IsUnique ? "Yes" : "No")}     •     Table rows   {N(table.ApproximateTableRows)}     •     Index rows   {N(index.ApproximateRows)}";
+        Overview = $"Leading key   {index.OrderedKeys.FirstOrDefault()?.Column ?? "—"}     •     Unique   {(index.IsUnique ? "Yes" : "No")}     •     Table rows   {N(table.ApproximateTableRows)}     •     Index rows   {N(index.ApproximateRows)}     •     Compression   {index.Compression.ToString().ToUpperInvariant()}";
+        if (index.CompressionSample is { } sample)
+            Overview += $"   •   Sample leaf width   {N(sample.LeafBytes)} B over {sample.Rows:N0} rows";
+        else if (index.TypeDescription == "NONCLUSTERED" && index.Compression != IndexCompression.None)
+            Overview += "   •   No compression sample. Theoretical widths use the uncompressed model.";
         Sampling = stats == null ? "Statistics properties unavailable." :
             $"Updated   {stats.Updated?.ToString("g") ?? "—"}     •     Sampled   {N(stats.Sampled)} of {N(stats.Rows)} rows ({N(stats.SamplePercent)}%)     •     Modifications   {N(stats.Modifications)}";
         Histogram = index.Histogram.Select((h, i) => new HistogramRow(i + 1, h, seek?.MatchingSteps.Contains(h) == true)).ToArray();

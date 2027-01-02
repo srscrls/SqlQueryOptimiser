@@ -5,8 +5,8 @@ using SqlQueryOptimiser.Core.Analysis;
 
 namespace SqlQueryOptimiser.Infrastructure;
 
-/// <summary>Optional read-only sampling. Only aggregates leave the server.</summary>
-internal sealed class SamplingObjectCatalog(IObjectCatalog catalog, IDbConnectionFactory connections) : IObjectCatalog
+/// <summary>Optional sampling with session-local temporary indexes. Only aggregates leave the server.</summary>
+internal sealed class SamplingObjectCatalog(IObjectCatalog catalog, IDbConnectionFactory connections) : IObjectCatalog, IIndexCompressionSampler
 {
     public async Task<ObjectMetadata?> FindAsync(ObjectName name, CancellationToken cancellationToken = default)
     {
@@ -16,7 +16,8 @@ internal sealed class SamplingObjectCatalog(IObjectCatalog catalog, IDbConnectio
         var columns = table.Columns.Where(c => c.VariableLength).ToArray();
         var samplePages = table.Indexes.Any(i => i.TypeDescription == "NONCLUSTERED" &&
             !i.IsDisabled && i.FilterPredicate == null && i.LeafPages >= 8);
-        if (!samplePages && columns.Length == 0) return table;
+        if (!samplePages && columns.Length == 0 && !table.Indexes.Any(i => i.TypeDescription == "NONCLUSTERED" &&
+            i.Compression is IndexCompression.Page or IndexCompression.Row)) return table;
 
         await using var connection = await connections.OpenAsync(cancellationToken);
         if (columns.Length > 0)
@@ -35,7 +36,21 @@ internal sealed class SamplingObjectCatalog(IObjectCatalog catalog, IDbConnectio
             }
             catch (SqlException ex) when (OptionalSampleFailed(ex, cancellationToken)) { }
         }
-        return table;
+        var indexes = table.Indexes.ToArray();
+        for (var i = 0; i < indexes.Length; i++)
+        {
+            var index = indexes[i];
+            if (index.Compression is not (IndexCompression.Row or IndexCompression.Page) ||
+                index.TypeDescription != "NONCLUSTERED" || index.IsDisabled) continue;
+            indexes[i] = index with { CompressionSample = await SqlCompressionSampler.ReadAsync(connection, table, index, cancellationToken) };
+        }
+        return table with { Indexes = indexes };
+    }
+
+    public async Task<CompressionSample?> MeasureAsync(ObjectMetadata table, IndexMetadata index, CancellationToken token)
+    {
+        await using var connection = await connections.OpenAsync(token);
+        return await SqlCompressionSampler.ReadAsync(connection, table, index, token);
     }
 
     private static bool OptionalSampleFailed(SqlException error, CancellationToken token) =>

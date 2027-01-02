@@ -22,6 +22,16 @@ public sealed record StatisticsSnapshot(DateTime? Updated, long? Rows, long? Sam
 
 public sealed record IndexKey(string Column, bool Descending = false);
 
+public enum IndexCompression { None, Row, Page, Mixed }
+
+/// <summary>Mean occupied bytes per sample record, excluding its slot.</summary>
+public sealed record CompressionSample(long Rows, double LeafBytes, double? BranchBytes);
+
+public interface IIndexCompressionSampler
+{
+    Task<CompressionSample?> MeasureAsync(ObjectMetadata table, IndexMetadata index, CancellationToken token);
+}
+
 public sealed record IndexMetadata(
     string Name,
     string TypeDescription,
@@ -36,6 +46,8 @@ public sealed record IndexMetadata(
     int? Depth = null,
     double? AverageRowsPerLeadingValue = null)
 {
+    public IndexCompression Compression { get; init; }
+    public CompressionSample? CompressionSample { get; init; }
     public double? LeafUtilisation { get; init; }
     public StatisticsSnapshot? Statistics { get; init; }
     public IReadOnlyList<HistogramStep> Histogram { get; init; } = [];

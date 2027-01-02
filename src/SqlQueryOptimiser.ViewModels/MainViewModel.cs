@@ -84,11 +84,31 @@ public sealed class MainViewModel : INotifyPropertyChanged
             if (field == value) return;
             field = value;
             Changed();
+            if (!value) RecommendationCompression = IndexCompression.None;
             Reset("Analyse again to update the index sizing estimates.");
         }
     } = true;
 
-    public ServerConnection Connection => new(Server.Trim(), TrustServerCertificate) { SampleIndexSizes = SampleIndexSizes };
+    public IReadOnlyList<IndexCompression> CompressionModes { get; } =
+        [IndexCompression.None, IndexCompression.Row, IndexCompression.Page];
+
+    public IndexCompression RecommendationCompression
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            Changed();
+            Reset("Analyse again to update the compression estimates.");
+        }
+    }
+
+    public ServerConnection Connection => new(Server.Trim(), TrustServerCertificate)
+    {
+        SampleIndexSizes = SampleIndexSizes,
+        RecommendationCompression = SampleIndexSizes ? RecommendationCompression : IndexCompression.None
+    };
 
     public bool CanBenchmark => IsIdle && Databases.Count > 0;
 

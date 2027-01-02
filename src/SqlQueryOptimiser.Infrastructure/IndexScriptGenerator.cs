@@ -14,6 +14,12 @@ public sealed class IndexScriptGenerator : IIndexScriptGenerator
         var keys = string.Join(", ", index.OrderedKeys.Select(k => Quote(k.Column) + (k.Descending ? " DESC" : "")));
         var include = index.IncludedColumns.Count == 0 ? "" :
             Environment.NewLine + "    INCLUDE (" + string.Join(", ", index.IncludedColumns.Select(Quote)) + ")";
-        return $"CREATE NONCLUSTERED INDEX {Quote(index.Name)}{Environment.NewLine}    ON {target} ({keys}){include};";
+        var compression = index.Compression switch
+        {
+            IndexCompression.Row => " WITH (DATA_COMPRESSION = ROW)",
+            IndexCompression.Page => " WITH (DATA_COMPRESSION = PAGE)",
+            _ => ""
+        };
+        return $"CREATE NONCLUSTERED INDEX {Quote(index.Name)}{Environment.NewLine}    ON {target} ({keys}){include}{compression};";
     }
 }

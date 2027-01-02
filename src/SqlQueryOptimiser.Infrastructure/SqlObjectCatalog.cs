@@ -115,6 +115,11 @@ public sealed class SqlObjectCatalog(IDbConnectionFactory connections) : IObject
                 reader.IsDBNull(13) ? null : reader.GetInt32(13))
             {
                 Histogram = histograms[id],
+                Compression = reader.FieldCount > 18 && !reader.IsDBNull(18) ? reader.GetInt32(18) switch
+                {
+                    1 => IndexCompression.Row, 2 => IndexCompression.Page, -1 => IndexCompression.Mixed,
+                    _ => IndexCompression.None
+                } : IndexCompression.None,
                 Statistics = reader.FieldCount > 17 && !reader.IsDBNull(15)
                     ? new(reader.IsDBNull(14) ? null : reader.GetDateTime(14), reader.GetInt64(15),
                         reader.IsDBNull(16) ? null : reader.GetInt64(16),
@@ -220,7 +225,10 @@ public sealed class SqlObjectCatalog(IDbConnectionFactory connections) : IObject
                c.name, ic.is_included_column, ic.key_ordinal, ic.is_descending_key,
                stats.approx_rows, stats.used_pages,
                CASE WHEN i.type IN (1, 2) AND i.is_disabled = 0 THEN stats.leaf_pages END, d.levels
-               {(histogram ? ", sp.last_updated, sp.rows, sp.rows_sampled, sp.modification_counter" : "")}
+               {(histogram ? ", sp.last_updated, sp.rows, sp.rows_sampled, sp.modification_counter" : ", NULL, NULL, NULL, NULL")}
+               , (SELECT CASE WHEN MIN(p.data_compression) <> MAX(p.data_compression) THEN -1
+                              ELSE CONVERT(int, MAX(p.data_compression)) END
+                  FROM sys.partitions p WHERE p.object_id = i.object_id AND p.index_id = i.index_id)
         FROM sys.indexes i
         {(histogram ? "OUTER APPLY sys.dm_db_stats_properties(i.object_id, i.index_id) sp" : "")}
         LEFT JOIN @depth d ON d.index_id = i.index_id
