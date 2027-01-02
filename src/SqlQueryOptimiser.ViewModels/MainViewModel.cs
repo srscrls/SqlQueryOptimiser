@@ -16,6 +16,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private CancellationTokenSource? operation;
     public AccessTabViewModel Filters { get; } = new();
     public FilterCostsViewModel FilterCosts { get; } = new();
+    private ExpandedQuery? relationshipQuery;
+    public RelationshipsViewModel Relationships { get; } = new();
+    public AsyncCommand ValidateRelationshipsCommand { get; }
     public QueryBlocksViewModel QueryBlocks { get; } = new();
     public RecommendationsViewModel? Recommendations { get; }
     public AccessTabViewModel Joins { get; } = new();
@@ -42,6 +45,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
         CompareStrategyCommand = new(() => RunAsync(CompareStrategyAsync), () => IsIdle && Database != null &&
             comparisonService != null && QueryBlocks.Strategy is { Available: true } strategy &&
             (strategy.Plan == null || comparisonService is IMaterialisationComparison));
+        ValidateRelationshipsCommand = new(() => RunAsync(ValidateRelationshipsAsync),
+            () => IsIdle && Database != null && browser is IRelationshipValidator &&
+                relationshipQuery != null && Relationships.Report.Findings.Count > 0);
         CalibrateCpuCommand = new(() => RunAsync(CalibrateCpuAsync),
             () => IsIdle && browser is ICpuCalibration && Database != null);
         CompareCombinationCommand = new(() => RunAsync(CompareCombinationAsync),
@@ -268,6 +274,17 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     private ServerConnection QueryConnection => Connection with { Parameters = QueryParameters.Parse(ParameterText), Cpu = Cpu };
 
+    private async Task ValidateRelationshipsAsync(CancellationToken token)
+    {
+        var query = relationshipQuery!;
+        Status = "Checking orphan rows and duplicate keys…";
+        var report = await ((IRelationshipValidator)browser).ValidateAsync(Connection, Database!, query, token);
+        token.ThrowIfCancellationRequested();
+        if (!ReferenceEquals(relationshipQuery, query)) return;
+        Relationships.Load(report);
+        Status = "Relationship checks complete. No constraints changed.";
+    }
+
     private async Task AnalyseAsync(CancellationToken token)
     {
         Reset("Analysing SQL and reading metadata…");
@@ -276,6 +293,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         Diagnostics = string.Join(Environment.NewLine, report.Diagnostics.Select(d => $"{d.Severity}: {d.Message}"));
         Filters.Load(report, joins: false);
         FilterCosts.Load(report);
+        relationshipQuery = report.Analysis?.Query;
+        Relationships.Load(report.Relationships);
         QueryBlocks.Load(report.Analysis?.Query.Blocks, report.Analysis?.Query.ViewJoins);
         SearchResults = report.Analysis?.Query.Blocks.Search ?? CombinationSearch.Empty;
         Recommendations?.Load(report);
@@ -391,6 +410,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OptimisedSql = new("", "Analyse a query to generate SQL.");
         Filters.Load(null, joins: false);
         FilterCosts.Load(null);
+        relationshipQuery = null;
+        Relationships.Load(RelationshipReport.Empty);
         QueryBlocks.Load(null);
         SearchResults = CombinationSearch.Empty;
         Recommendations?.Load(null);
@@ -421,6 +442,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         CompareCommand.Refresh();
         CompareMaterialisedCommand.Refresh();
         CompareStrategyCommand.Refresh();
+        ValidateRelationshipsCommand.Refresh();
         CalibrateCpuCommand.Refresh();
         CompareCombinationCommand.Refresh();
         CancelCommand.Refresh();

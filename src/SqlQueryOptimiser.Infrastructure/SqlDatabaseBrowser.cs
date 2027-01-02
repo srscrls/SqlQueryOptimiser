@@ -4,7 +4,7 @@ using SqlQueryOptimiser.Core.Analysis;
 
 namespace SqlQueryOptimiser.Infrastructure;
 
-public sealed class SqlDatabaseBrowser : IDatabaseBrowser, ICpuCalibration
+public sealed class SqlDatabaseBrowser : IDatabaseBrowser, ICpuCalibration, IRelationshipValidator
 {
     internal static SqlConnectionFactory Factory(ServerConnection server, string database, bool pooling = true)
     {
@@ -39,6 +39,9 @@ public sealed class SqlDatabaseBrowser : IDatabaseBrowser, ICpuCalibration
         while (await reader.ReadAsync(token)) databases.Add(reader.GetString(0));
         return databases;
     }
+
+    public Task<RelationshipReport> ValidateAsync(ServerConnection server, string database, ExpandedQuery query,
+        CancellationToken token) => RelationshipAnalysis.InspectAsync(query, Factory(server, database), token);
 
     public Task<CpuProfile> CalibrateAsync(ServerConnection server, CancellationToken token) =>
         new SqlCpuCalibration(Factory(server, "tempdb", pooling: false)).MeasureAsync(server.Name, token);

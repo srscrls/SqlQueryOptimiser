@@ -17,7 +17,10 @@ public sealed class DependencyService(IDatabaseBrowser browser, IQueryParser par
         expanded = expanded with { Parameters = inputs.Parameters,
             Cpu = StringComparer.OrdinalIgnoreCase.Equals(server.Cpu.Server, server.Name) ? server.Cpu : CpuProfile.Default };
         var result = await Task.Run(() => analyser.Analyse(expanded), token).ConfigureAwait(false);
-        var report = new DependencyReport(result, [.. parsed.Diagnostics, .. expanded.Diagnostics, .. result.Diagnostics]);
+        var report = new DependencyReport(result, [.. parsed.Diagnostics, .. expanded.Diagnostics, .. result.Diagnostics])
+        {
+            Relationships = await RelationshipAnalysis.InspectAsync(result.Query, null, token).ConfigureAwait(false)
+        };
         if ((server.RecommendationCompression == IndexCompression.None && catalog is not IFilteredIndexSampler) ||
             report.Diagnostics.Any(d => d.Severity != DiagnosticSeverity.Information)) return report;
 

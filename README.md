@@ -209,6 +209,14 @@ Approx. rows and Used size sum SQL Server partition statistics by index before j
 
 Used size measures used pages at 8 KiB per page, including index structure, large objects and row overflow. Clustered indexes include table data. It excludes unused reserved space. If permission to read sys.dm_db_partition_stats is denied, the catalog retries with sys.partitions for counts. A dash marks an unavailable value, distinct from zero.
 
+## Relationships
+
+After analysis, open **Relationships** to review foreign keys on simple inner equijoins and potential unique keys on left joins. The analysis uses visible metadata for local base tables in the query and reduced view definitions. It skips security-filtered tables and ambiguous foreign key directions. Only simple integer equality filters on the right input are used in filtered index proposals.
+
+**Check data** issues read-only aggregate queries against the whole relevant tables. Orphan counts exclude nullable key combinations. Duplicate counts show violating key groups and the number of rows beyond one per group. Checks may be expensive and reflect data at check time. Failed checks remove the corresponding script and exclude the proposed change from the simulation. Review all scripts and business rules independently. The application never executes the proposals.
+
+**Potential join savings** reruns view pruning with hypothetical metadata and lists additional removable inputs. It assumes one scan of the narrowest known covering rowstore index per removed alias and shows the minimum known depth for a matching leading column separately. These figures are illustrative. They do not predict actual reads or change generated SQL. The columns requested by the caller affect which joins can be removed.
+
 ## Index structure
 
 The Included column labels implicit clustered row locator columns once, omitting any already listed as a key or explicit INCLUDE. The clustered key can differ from the primary key. A heap uses a row identifier instead. The Unique flag reflects the declared index. An equality join on a complete enabled unique key can match at most one row on that side within any applicable filter. A one-to-one relationship requires uniqueness on both sides, and uniqueness alone does not predict the number of matching rows.
