@@ -14,7 +14,8 @@ public sealed class DependencyService(IDatabaseBrowser browser, IQueryParser par
         var catalog = browser.GetCatalog(server, database);
         var expander = new ScriptDomQueryExpander(catalog);
         var expanded = await expander.ExpandAsync(parsed.Query, token).ConfigureAwait(false);
-        expanded = expanded with { Parameters = inputs.Parameters };
+        expanded = expanded with { Parameters = inputs.Parameters,
+            Cpu = StringComparer.OrdinalIgnoreCase.Equals(server.Cpu.Server, server.Name) ? server.Cpu : CpuProfile.Default };
         var result = await Task.Run(() => analyser.Analyse(expanded), token).ConfigureAwait(false);
         var report = new DependencyReport(result, [.. parsed.Diagnostics, .. expanded.Diagnostics, .. result.Diagnostics]);
         if ((server.RecommendationCompression == IndexCompression.None && catalog is not IFilteredIndexSampler) ||

@@ -4,7 +4,7 @@ using SqlQueryOptimiser.Core.Analysis;
 namespace SqlQueryOptimiser.Infrastructure;
 
 public sealed class ScriptDomQueryBlockAnalyser(StringComparer? identifierComparer = null,
-    IMaterialisationPlanner? planner = null) : IQueryBlockAnalyser
+    IMaterialisationPlanner? planner = null, int previewLimit = 12) : IQueryBlockAnalyser
 {
     public ExpandedQuery Analyse(ExpandedQuery query)
     {
@@ -26,9 +26,9 @@ public sealed class ScriptDomQueryBlockAnalyser(StringComparer? identifierCompar
             refs.All(r => query.ResolvedObjects.GetValueOrDefault(r.Id)?.Kind == ObjectKind.Table))
         {
             var rewritten = BlockRewriter.TryRewrite(query, select, mapping, report, comparer);
-            return rewritten with { Blocks = BlockStrategyPlanner.Add(query, rewritten.Blocks, comparer) };
+            return rewritten with { Blocks = BlockStrategyPlanner.Add(query, rewritten.Blocks, comparer, previewLimit) };
         }
-        return query with { Blocks = BlockStrategyPlanner.Add(query, report, comparer) };
+        return query with { Blocks = BlockStrategyPlanner.Add(query, report, comparer, previewLimit) };
     }
 
     private sealed record Source(BlockInput Input, IReadOnlyList<BlockColumn> Columns,

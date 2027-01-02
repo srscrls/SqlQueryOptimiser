@@ -24,10 +24,10 @@ public sealed class SqlMaterialisationPlanner(StringComparer? identifierComparer
         public string? Preserve { get; set; }
         public string? Inline { get; set; }
         public BooleanExpression? PushedFilter { get; set; }
-        public List<BooleanExpression?> ConsumerFilters { get; } = [];
     }
 
-    internal BlockReport Build(ExpandedQuery query, BlockReport report, Alternative? alternative)
+    internal BlockReport Build(ExpandedQuery query, BlockReport report, Alternative? single,
+        IReadOnlyDictionary<int, StrategyEstimate>? choices = null)
     {
         var comparer = identifierComparer ?? StringComparer.OrdinalIgnoreCase;
         var sql = query.BindingSql ?? query.Original.Sql;
@@ -59,7 +59,7 @@ public sealed class SqlMaterialisationPlanner(StringComparer? identifierComparer
         }
         var problem = Stage(root);
         if (problem != null) return Skip(problem);
-        var final = alternative == null ? Render(root) : Render(root with
+        var final = single == null && choices == null ? Render(root) : Render(root with
         {
             Sql = sql.Substring(select.StartOffset, select.FragmentLength).TrimEnd(';'),
             StartOffset = select.StartOffset
@@ -101,7 +101,14 @@ public sealed class SqlMaterialisationPlanner(StringComparer? identifierComparer
                 if (failure != null) return failure;
             }
             if (block.Kind is BlockKind.Main or BlockKind.Branch ||
-                alternative != null && alternative.Block.Id != block.Id) return null;
+                single != null && single.Block.Id != block.Id) return null;
+            var alternative = single;
+            if (choices != null)
+            {
+                if (!choices.TryGetValue(block.Id, out var choice) || choice.Strategy == BlockStrategy.Inline) return null;
+                alternative = new(block, choice.Strategy);
+            }
+            var before = edits.Count;
             if (block.Correlated && block.Kind != BlockKind.Apply)
                 return $"Block {block.Id} depends on an outer row and cannot be evaluated once.";
             if (block.Columns.Count == 0 || block.Columns.Count > 1024 ||
@@ -223,32 +230,27 @@ public sealed class SqlMaterialisationPlanner(StringComparer? identifierComparer
                 reason = "Filtered during load";
             }
             var fromSql = $"\nFROM (\n{body}\n) AS {Quote(stagingAlias)} ({names}){filter}";
+            if (choices != null && alternative?.Storage == BlockStrategy.Preserve)
+            {
+                // Discard this block's temporary reference, retaining all child edits in the wrapped body.
+                edits.RemoveRange(before, edits.Count - before);
+                edits.Add(new(block.StartOffset, block.StartOffset + block.Sql.Length,
+                    "SELECT TOP (9223372036854775807) *" + fromSql));
+                return null;
+            }
             var prefix = "";
             if (alternative != null)
             {
                 var preceding = select.WithCtesAndXmlNamespaces?.CommonTableExpressions
                     .Where(c => End(c) <= block.StartOffset)
-                    .Select(c => sql.Substring(c.StartOffset, c.FragmentLength)).ToArray();
+                    .Select(c => Render(root with { StartOffset = c.StartOffset,
+                        Sql = sql.Substring(c.StartOffset, c.FragmentLength) })).ToArray();
                 if (preceding is { Length: > 0 }) prefix = "WITH " + string.Join(",\n", preceding) + "\n";
                 alternative.Preserve ??= sql.Remove(block.StartOffset, block.Sql.Length)
                     .Insert(block.StartOffset, "SELECT TOP (9223372036854775807) *" + fromSql);
             }
             commands.Add($"{prefix}SELECT * INTO {name}{fromSql};");
 
-            if (alternative != null && filter.Length == 0 && block.Kind is BlockKind.Cte or BlockKind.Derived)
-            {
-                // An open boundary can admit different restrictions for each reference.
-                foreach (var (alias, offset) in consumers)
-                {
-                    var owner = nodes.Specs.Where(s => s.StartOffset <= offset && offset < End(s))
-                        .MinBy(s => s.FragmentLength);
-                    var local = AccessConditions.Terms(owner?.WhereClause?.SearchCondition)
-                        .FirstOrDefault(t => t is BooleanComparisonExpression
-                            { FirstExpression: ColumnReferenceExpression { MultiPartIdentifier.Identifiers.Count: 2 } }
-                            && CanCopy(t, alias, labels, comparer));
-                    alternative.ConsumerFilters.Add(local);
-                }
-            }
             foreach (var (alias, offset) in consumers.Where(_ => filter.Length == 0 || alternative != null))
             {
                 var owner = nodes.Specs.Where(s => s.StartOffset <= offset && offset < End(s))

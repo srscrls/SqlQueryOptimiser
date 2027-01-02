@@ -97,6 +97,21 @@ public class WholeQueryCostTests : IObjectCatalog
     }
 
     [Fact]
+    public async Task FilteredDriverBoundsHashJoinTemporaryStorage()
+    {
+        var parsed = new ScriptDomQueryParser().Parse(Nested);
+        var expanded = await new ScriptDomQueryExpander(this).ExpandAsync(parsed.Query!);
+        var report = new ScriptDomQueryBlockAnalyser().Analyse(expanded).Blocks;
+        var map = report.Blocks.Skip(1).ToDictionary(b => b.Id, b => b.Strategies.Single(s =>
+            s.Strategy == (b.Name == "Totals" ? BlockStrategy.Preserve :
+                b.Name == "d" ? BlockStrategy.Heap : BlockStrategy.Inline)));
+        var result = new WholeQueryEstimator(expanded, report, StringComparer.OrdinalIgnoreCase)
+            .Estimate(map, new(BlockStrategy.Inline, Nested, "Combined"));
+        Assert.Contains("hash", result.Explanation);
+        Assert.Equal(16, result.TempKb);
+    }
+
+    [Fact]
     public async Task ComparisonShowsWholeQueryEstimateOnce()
     {
         var option = (await Analyse()).Blocks[1].Strategies.First();

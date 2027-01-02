@@ -42,6 +42,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
         CompareStrategyCommand = new(() => RunAsync(CompareStrategyAsync), () => IsIdle && Database != null &&
             comparisonService != null && QueryBlocks.Strategy is { Available: true } strategy &&
             (strategy.Plan == null || comparisonService is IMaterialisationComparison));
+        CalibrateCpuCommand = new(() => RunAsync(CalibrateCpuAsync),
+            () => IsIdle && browser is ICpuCalibration && Database != null);
+        CompareCombinationCommand = new(() => RunAsync(CompareCombinationAsync),
+            () => IsIdle && Database != null && comparisonService != null && Combination != null &&
+                (Combination.Estimate.Plan == null || comparisonService is IMaterialisationComparison));
         QueryBlocks.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(QueryBlocks.Strategy)) CompareStrategyCommand.Refresh();
@@ -54,6 +59,23 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public AsyncCommand CompareCommand { get; }
     public AsyncCommand CompareMaterialisedCommand { get; }
     public AsyncCommand CompareStrategyCommand { get; }
+    public AsyncCommand CalibrateCpuCommand { get; }
+    public AsyncCommand CompareCombinationCommand { get; }
+    public CpuProfile Cpu
+    {
+        get;
+        private set { field = value; Changed(); }
+    } = CpuProfile.Default;
+    public CombinationSearch SearchResults
+    {
+        get;
+        private set { field = value; Changed(); Combination = value.Best; }
+    } = CombinationSearch.Empty;
+    public CombinedPlan? Combination
+    {
+        get;
+        set { field = value; Changed(); CompareCombinationCommand.Refresh(); }
+    }
     public string ComparedPlan
     {
         get;
@@ -131,6 +153,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     private void ResetConnection()
     {
+        Cpu = CpuProfile.Default;
         Databases = [];
         Database = null;
         Reset("Connect to load databases.");
@@ -243,7 +266,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
     } = "";
 
-    private ServerConnection QueryConnection => Connection with { Parameters = QueryParameters.Parse(ParameterText) };
+    private ServerConnection QueryConnection => Connection with { Parameters = QueryParameters.Parse(ParameterText), Cpu = Cpu };
 
     private async Task AnalyseAsync(CancellationToken token)
     {
@@ -254,6 +277,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         Filters.Load(report, joins: false);
         FilterCosts.Load(report);
         QueryBlocks.Load(report.Analysis?.Query.Blocks);
+        SearchResults = report.Analysis?.Query.Blocks.Search ?? CombinationSearch.Empty;
         Recommendations?.Load(report);
         Joins.Load(report, joins: true);
         allRows = AnalysisRows.Create(report).ToArray();
@@ -267,6 +291,35 @@ public sealed class MainViewModel : INotifyPropertyChanged
         FilterRows();
         Status = report.Analysis is not { } result ? "Check the SQL syntax." :
             $"{result.Dependencies.Count} table references   ·   {result.Dependencies.Sum(d => d.Columns.Count)} required columns   ·   {report.Diagnostics.Count} diagnostics";
+    }
+
+    private async Task CalibrateCpuAsync(CancellationToken token)
+    {
+        var connection = Connection;
+        Status = "Measuring CPU costs in tempdb…";
+        var profile = await ((ICpuCalibration)browser).CalibrateAsync(connection, token);
+        token.ThrowIfCancellationRequested();
+        if (Connection.Name != connection.Name) return;
+        Cpu = profile;
+        Reset("CPU calibration complete. Analyse to apply the new weights.");
+    }
+
+    private async Task CompareCombinationAsync(CancellationToken token)
+    {
+        var selected = Combination!;
+        var estimate = selected.Estimate;
+        Comparison = null;
+        Diagnostics = "";
+        ComparedPlan = selected.Choices;
+        Status = "Running original and combined plan…";
+        var result = estimate.Plan is { } plan
+            ? await ((IMaterialisationComparison)comparisonService!).CompareMaterialisedAsync(
+                QueryConnection, Database!, Query, plan, token)
+            : await comparisonService!.CompareAsync(QueryConnection, Database!, Query, estimate.Sql, token);
+        token.ThrowIfCancellationRequested();
+        if (!SearchResults.Plans.Any(p => ReferenceEquals(p, selected))) return;
+        Comparison = new(result, new Dictionary<string, double>(), estimate.Reads);
+        Status = "Combined plan comparison complete. See Comparison.";
     }
 
     private async Task CompareStrategyAsync(CancellationToken token)
@@ -339,6 +392,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         Filters.Load(null, joins: false);
         FilterCosts.Load(null);
         QueryBlocks.Load(null);
+        SearchResults = CombinationSearch.Empty;
         Recommendations?.Load(null);
         Joins.Load(null, joins: true);
         if (allRows.Length > 0)
@@ -367,6 +421,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         CompareCommand.Refresh();
         CompareMaterialisedCommand.Refresh();
         CompareStrategyCommand.Refresh();
+        CalibrateCpuCommand.Refresh();
+        CompareCombinationCommand.Refresh();
         CancelCommand.Refresh();
     }
 

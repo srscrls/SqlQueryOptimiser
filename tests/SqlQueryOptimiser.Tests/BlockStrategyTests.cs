@@ -28,10 +28,10 @@ public class BlockStrategyTests
         var heap = block.Strategies.Single(s => s.Strategy == BlockStrategy.Heap);
         Assert.Equal(1, heap.Rank);
         Assert.Equal(stage.Reads - 1, heap.Reads);
-        Assert.Equal(1, heap.Writes);
+        Assert.Equal(2, heap.Writes); // data and allocation map
         Assert.Equal(0, heap.SortWork);
         Assert.Equal(inline.Reads / block.References + 1 + block.References, stage.Reads);
-        Assert.Equal(2, stage.Writes);
+        Assert.Equal(4, stage.Writes); // heap and index allocation units
         Assert.True(stage.SortWork > 0);
         Assert.Equal(8, stage.MemoryKb);
         Assert.Equal("Heap", block.BestStrategy);
@@ -64,7 +64,7 @@ public class BlockStrategyTests
         Assert.DoesNotContain("ORDER BY", preserve.Sql);
         Assert.Equal([1, 1, 3], options.Take(3).Select(s => s.Rank!.Value));
         Assert.True(preserve.Reads < 20);
-        Assert.Equal(1, options[2].Writes);
+        Assert.Equal(2, options[2].Writes);
     }
 
     [Fact]

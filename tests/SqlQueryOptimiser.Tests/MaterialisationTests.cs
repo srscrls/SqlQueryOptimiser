@@ -183,6 +183,8 @@ public class MaterialisationTests
                     Assert.True(strategy.Available, strategy.Explanation);
                     Assert.Equal(expected, await Execute(strategy.Sql));
                 }
+                foreach (var combined in blocks.Search.Plans)
+                    Assert.Equal(expected, await Execute(combined.Estimate.Sql));
                 if (sql.Contains("APPLY")) Assert.Equal(expected, await Execute(blocks.RewrittenSql!));
                 foreach (var step in plan.Steps)
                 {

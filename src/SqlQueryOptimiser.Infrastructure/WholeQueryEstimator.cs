@@ -26,25 +26,32 @@ internal sealed class WholeQueryEstimator(ExpandedQuery query, BlockReport repor
             ? spec : null;
     }
 
-    public StrategyEstimate Estimate(QueryBlock target, StrategyEstimate option, bool copied)
+    public StrategyEstimate Estimate(QueryBlock target, StrategyEstimate option, bool copied) =>
+        Estimate(new Dictionary<int, StrategyEstimate> { [target.Id] = option with { CopiedFilter = copied } },
+            option with { CopiedFilter = copied });
+
+    public StrategyEstimate Estimate(IReadOnlyDictionary<int, StrategyEstimate> choices, StrategyEstimate option)
     {
-        var boundary = option.Strategy == BlockStrategy.Inline ? -1 : target.Id;
-        var stage = option.Plan?.Steps.Single();
-        Work? build = null;
-        double writes = 0, sorting = 0;
+        var boundaries = choices.Where(p => p.Value.Strategy != BlockStrategy.Inline).Select(p => p.Key).ToHashSet();
+        var builds = new Dictionary<int, Work>();
+        double writes = 0, sorting = 0, tempKb = 0;
         var root = Visit(report.Blocks[0], []);
-        if (root == null || stage != null && build == null)
+        if (root == null || choices.Any(p => p.Value.Plan != null && !builds.ContainsKey(p.Key)))
             return option with { Explanation = option.Explanation + " Whole-query cost unavailable for this shape or metadata." };
-        var total = build == null ? root : root.With(build);
+        var total = builds.Values.Aggregate(root, (current, load) => current.With(load));
         return option with { Reads = total.Reads, Writes = writes, CpuWork = total.Cpu,
+            EstimatedCpuMs = (total.Cpu + sorting) * query.Cpu.MillisecondsPerUnit, TempKb = tempKb,
             SortWork = sorting, MemoryKb = total.Memory, Explanation = option.Explanation + " " + total.Path };
 
         Work? Visit(QueryBlock block, List<ColumnPredicate> outer)
         {
-            var rewrittenApply = block.Id == target.Id && block.Kind == BlockKind.Apply && report.RewrittenSql != null;
+            var rewrittenApply = block.Kind == BlockKind.Apply && report.RewrittenSql != null;
             if (specs[block.Id] is not { } spec || block.Correlated && !rewrittenApply || spec.TopRowFilter != null ||
                 spec.OffsetClause != null || spec.HavingClause != null) return null;
-            var fenced = block.Id == boundary;
+            var fenced = boundaries.Contains(block.Id);
+            var choice = choices.GetValueOrDefault(block.Id);
+            var stage = choice?.Plan?.Steps.Single();
+            var copied = choice?.CopiedFilter == true;
             var incoming = fenced && !copied ? new List<ColumnPredicate>() : outer;
             var filters = block.Inputs.Select(_ => new List<ColumnPredicate>()).ToArray();
             foreach (var filter in incoming)
@@ -81,7 +88,7 @@ internal sealed class WholeQueryEstimator(ExpandedQuery query, BlockReport repor
                 var larger = Math.Max(result.Rows, right.Rows);
                 var hash = result.With(right);
                 var best = hash with { Rows = block.InputRows ?? larger,
-                    Cpu = hash.Cpu + OperatorCost.Hash(smaller, larger),
+                    Cpu = hash.Cpu + query.Cpu.Hash(smaller, larger),
                     Memory = Math.Max(hash.Memory, smaller * (block.RowBytes ?? 32) / 1024),
                     Path = hash.Path + " (hash)" };
                 if (parts.Count == 2 && spec.FromClause?.TableReferences is [QualifiedJoin
@@ -90,6 +97,12 @@ internal sealed class WholeQueryEstimator(ExpandedQuery query, BlockReport repor
                         SecondExpression: ColumnReferenceExpression b } }] &&
                     Bind(block, a) is { } x && Bind(block, b) is { } y && x.Index != y.Index)
                 {
+                    // Each unique inner key can match at most one row per driver row.
+                    // Carry that bound into downstream loads, even when the hash join wins.
+                    if (Unique(block.Inputs[x.Index], x.Name))
+                        best = best with { Rows = Math.Min(best.Rows, parts[y.Index].Rows) };
+                    if (Unique(block.Inputs[y.Index], y.Name))
+                        best = best with { Rows = Math.Min(best.Rows, parts[x.Index].Rows) };
                     TryLoops(x.Index, y.Index, y.Name);
                     TryLoops(y.Index, x.Index, x.Name);
                 }
@@ -99,10 +112,10 @@ internal sealed class WholeQueryEstimator(ExpandedQuery query, BlockReport repor
                 {
                     if (filters[inner].Count > 0) return;
                     var left = parts[driver];
-                    var seek = Probe(block.Inputs[inner], key, left.Rows, boundary);
+                    var seek = Probe(block.Inputs[inner], key, left.Rows, boundaries);
                     if (seek == null) return;
                     var loops = left.With(seek);
-                    loops = loops with { Rows = seek.Rows, Cpu = loops.Cpu + OperatorCost.Loop(left.Rows, seek.Rows),
+                    loops = loops with { Rows = seek.Rows, Cpu = loops.Cpu + query.Cpu.Loop(left.Rows, seek.Rows),
                         Path = loops.Path + " (loops)" };
                     if (loops.Cost < best.Cost) best = loops;
                 }
@@ -118,16 +131,16 @@ internal sealed class WholeQueryEstimator(ExpandedQuery query, BlockReport repor
             {
                 var ordered = parts.Count == 1 && result.OrderedGroup && spec.GroupByClause != null;
                 var groups = Math.Min(result.Rows, block.OutputRows ?? result.Rows);
-                result = result with { Rows = groups, Cpu = result.Cpu + OperatorCost.Aggregate(result.Rows, ordered),
+                result = result with { Rows = groups, Cpu = result.Cpu + query.Cpu.Aggregate(result.Rows, ordered),
                     Memory = ordered ? result.Memory : Math.Max(result.Memory, groups * (block.RowBytes ?? 32) / 1024),
                     OrderedGroup = false, Path = result.Path + (ordered ? " (stream aggregate)" : " (hash aggregate)") };
             }
             else if (block.Explanation.Contains("Scalar aggregate"))
-                result = result with { Rows = 1, Cpu = result.Cpu + OperatorCost.Aggregate(result.Rows, true) };
+                result = result with { Rows = 1, Cpu = result.Cpu + query.Cpu.Aggregate(result.Rows, true) };
 
             if (spec.OrderByClause != null)
             {
-                sorting += OperatorCost.Sort(result.Rows);
+                sorting += query.Cpu.Sort(result.Rows);
                 result = result with { Memory = Math.Max(result.Memory, result.Rows * (block.RowBytes ?? 32) / 1024) };
             }
             if (!fenced) return result;
@@ -142,25 +155,38 @@ internal sealed class WholeQueryEstimator(ExpandedQuery query, BlockReport repor
                 result = result with { Cpu = result.Cpu + result.Rows * outer.Count / 2048 };
             }
             if (stage == null) return result with { Rows = returned };
-            if (block.RowBytes == null) return null;
-            var count = BlockEstimates.Ceiling(result.Rows);
-            if (BlockEstimates.Pages(count, block.RowBytes) is not long pages) return null;
-            var indexed = option.Strategy != BlockStrategy.Heap;
-            var indexPages = option.Strategy == BlockStrategy.Nonclustered
-                ? BlockEstimates.Pages(count, block.RowBytes + 8) : pages;
-            if (indexPages == null) return null;
-            if (build == null)
+            var keys = stage.IndexKeys.Split(", ");
+            var bytes = block.Columns.Where(c => keys.Contains(c.Name, comparer)).Sum(c => c.Bytes ?? 8);
+            if (TempStorage.Estimate(BlockEstimates.Ceiling(result.Rows), block.RowBytes, bytes, choice!.Strategy)
+                is not { } storage) return null;
+            if (!builds.ContainsKey(block.Id))
             {
-                writes = (double)pages + (indexed ? indexPages.Value : 0);
-                sorting += indexed ? OperatorCost.Sort(result.Rows) : 0;
-                build = result with { Reads = result.Reads + (indexed ? pages : 0),
-                    Cpu = result.Cpu + OperatorCost.Insert(result.Rows, false) +
-                        (indexed ? OperatorCost.Insert(result.Rows, true) : 0),
-                    Memory = Math.Max(result.Memory, indexed ? indexPages.Value * 8d : 0),
-                    Path = $"Load {stage.Table} from {result.Path}" };
+                var indexed = choice.Strategy != BlockStrategy.Heap;
+                writes += storage.Writes;
+                tempKb += storage.PeakKb;
+                if (indexed) sorting += query.Cpu.Sort(result.Rows);
+                builds[block.Id] = result with { Reads = result.Reads + storage.BuildReads,
+                    Cpu = result.Cpu + query.Cpu.Insert(result.Rows, false) +
+                        (indexed ? query.Cpu.Insert(result.Rows, true) : 0),
+                    Memory = Math.Max(result.Memory, indexed ? storage.LeafPages * 8d : 0),
+                    Path = $"Load {stage.Table} ({storage.HeapPages} heap, {storage.BranchPages} branch, {storage.AllocationPages} allocation pages) from {result.Path}" };
             }
-            return new(pages, returned, OperatorCost.Access(result.Rows, outer.Count, false), $"{stage.Table} scan");
+            var seek = storage.Depth > 0 && outer.Any(f => f.Kind == PredicateKind.Equality &&
+                comparer.Equals(f.Column, keys[0])) && storage.Depth < storage.ScanReads;
+            var reads = seek ? Math.Min(storage.ScanReads, storage.Depth +
+                Math.Ceiling(storage.LeafPages * returned / Math.Max(1, result.Rows))) : storage.ScanReads;
+            return new(reads, returned, query.Cpu.Access(seek ? returned : result.Rows, outer.Count, seek),
+                $"{stage.Table} {(seek ? "seek" : "scan")}");
         }
+    }
+
+    private bool Unique(BlockInput input, string key)
+    {
+        if (input.BlockId is int child)
+            return blocks[child].UniqueKey is [var column] && comparer.Equals(column, key);
+        return input.Reference is { } reference && query.ResolvedObjects[reference].Indexes.Any(i =>
+            i.Eligible && i.FilterPredicate == null && i.IsUnique && i.OrderedKeys is [var first] &&
+            comparer.Equals(first.Column, key));
     }
 
     private (int Index, string Name)? Bind(QueryBlock block, ColumnReferenceExpression column)
@@ -206,13 +232,13 @@ internal sealed class WholeQueryEstimator(ExpandedQuery query, BlockReport repor
             [ExpressionGroupingSpecification { Expression: ColumnReferenceExpression key }] &&
             table.Indexes.FirstOrDefault(i => i.Name == path?.Index)?.OrderedKeys.FirstOrDefault() is { } first &&
             comparer.Equals(first.Column, key.MultiPartIdentifier.Identifiers.Last().Value);
-        return new Work(pages.Value, rows.Value, OperatorCost.Access(read, filters.Count, path?.Seek == true),
+        return new Work(pages.Value, rows.Value, query.Cpu.Access(read, filters.Count, path?.Seek == true),
             $"{table.Name.Name} {path?.Access ?? "scan"} {path?.Index} ({pages:N1} pages)") { OrderedGroup = ordered };
     }
 
-    private Work? Probe(BlockInput input, string key, double probes, int boundary)
+    private Work? Probe(BlockInput input, string key, double probes, HashSet<int> boundaries)
     {
-        if (input.BlockId is not int id || id == boundary || specs[id] is not { } spec ||
+        if (input.BlockId is not int id || boundaries.Contains(id) || specs[id] is not { } spec ||
             spec.WhereClause != null || spec.GroupByClause?.GroupingSpecifications.Count > 1 ||
             blocks[id].Inputs is not [var source] || source.Reference is not { } reference ||
             Projection(blocks[id], spec, key)?.MultiPartIdentifier?.Identifiers.Last().Value is not string column)
@@ -229,8 +255,8 @@ internal sealed class WholeQueryEstimator(ExpandedQuery query, BlockReport repor
             var visited = probes * perKey.Value;
             var pages = probes * (index.Depth!.Value + perKey.Value * index.LeafPages.Value / table.ApproximateTableRows.Value);
             var grouped = spec.GroupByClause != null;
-            var candidate = new Work(pages, grouped ? probes : visited, OperatorCost.Access(visited, 0, true) +
-                (grouped ? OperatorCost.Aggregate(visited, true) : 0), $"{index.Name} seek × {probes:N0}");
+            var candidate = new Work(pages, grouped ? probes : visited, query.Cpu.Access(visited, 0, true) +
+                (grouped ? query.Cpu.Aggregate(visited, true) : 0), $"{index.Name} seek × {probes:N0}");
             if (best == null || candidate.Cost < best.Cost) best = candidate;
         }
         return best;

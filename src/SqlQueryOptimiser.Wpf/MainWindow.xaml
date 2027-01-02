@@ -782,6 +782,8 @@
                                             <DataGridTextColumn Header="Reads" Binding="{Binding Reads, StringFormat=N2}"/>
                                             <DataGridTextColumn Header="Writes" Binding="{Binding Writes, StringFormat=N2}"/>
                                             <DataGridTextColumn Header="CPU work" Binding="{Binding CpuWork, StringFormat=N2}"/>
+                                            <DataGridTextColumn Header="Est. CPU ms" Binding="{Binding EstimatedCpuMs, StringFormat=N2}"/>
+                                            <DataGridTextColumn Header="Temp KB" Binding="{Binding TempKb, StringFormat=N0}"/>
                                             <DataGridTextColumn Header="Sort" Binding="{Binding SortWork, StringFormat=N2}"/>
                                             <DataGridTextColumn Header="Memory KB" Binding="{Binding MemoryKb, StringFormat=N0}"/>
                                             <DataGridTextColumn Header="Available" Binding="{Binding Available}"/>
@@ -821,6 +823,50 @@
                             </TabItem>
                         </TabControl>
                     </Grid>
+                </TabItem>
+                <TabItem Header="Combined plans">
+                    <Grid Margin="10">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="1.2*"/>
+                        </Grid.RowDefinitions>
+                        <DockPanel Margin="0,0,0,6">
+                            <Button Content="Compare combination" Command="{Binding CompareCombinationCommand}"/>
+                            <TextBlock Margin="10,0" VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding SearchResults.Summary}"/>
+                        </DockPanel>
+                        <DataGrid Grid.Row="1" ItemsSource="{Binding SearchResults.Plans}" SelectedItem="{Binding Combination, Mode=TwoWay}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Rank" Binding="{Binding Estimate.Rank}"/>
+                                <DataGridTextColumn Header="Block choices" Binding="{Binding Choices}" Width="*" MinWidth="260"/>
+                                <DataGridTextColumn Header="Cost" Binding="{Binding Estimate.Cost, StringFormat=N2}"/>
+                                <DataGridTextColumn Header="Reads" Binding="{Binding Estimate.Reads, StringFormat=N1}"/>
+                                <DataGridTextColumn Header="Writes" Binding="{Binding Estimate.Writes, StringFormat=N0}"/>
+                                <DataGridTextColumn Header="Est. CPU ms" Binding="{Binding Estimate.EstimatedCpuMs, StringFormat=N2}"/>
+                                <DataGridTextColumn Header="Temp KB" Binding="{Binding Estimate.TempKb, StringFormat=N0}"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <TextBlock Grid.Row="2" Margin="0,6" TextWrapping="Wrap" Text="{Binding Combination.Estimate.Explanation}"/>
+                        <TextBox Grid.Row="3" Style="{StaticResource Preview}" Text="{Binding Combination.Estimate.Sql, Mode=OneWay}"/>
+                    </Grid>
+                </TabItem>
+                <TabItem Header="CPU calibration">
+                    <DockPanel Margin="12">
+                        <StackPanel DockPanel.Dock="Top">
+                            <TextBlock TextWrapping="Wrap" Text="Runs single-threaded synthetic workloads in tempdb. Use on an idle server. Calibration applies to this connection until you change server or close the app."/>
+                            <Button Content="Calibrate CPU" HorizontalAlignment="Left" Margin="0,8" Command="{Binding CalibrateCpuCommand}"/>
+                            <TextBlock TextWrapping="Wrap" Margin="0,0,0,8" Text="Analyse again after calibration. Blank CPU estimates use default weights. Fallback marks operations below timing resolution."/>
+                        </StackPanel>
+                        <DataGrid ItemsSource="{Binding Cpu.Samples}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Operator" Binding="{Binding Operation}"/>
+                                <DataGridTextColumn Header="Net ms / 1,024 rows" Binding="{Binding MillisecondsPerK, StringFormat=N4}"/>
+                                <DataGridTextColumn Header="Weight" Binding="{Binding Weight, StringFormat=N3}"/>
+                                <DataGridTextColumn Header="Fallback" Binding="{Binding Fallback}"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </DockPanel>
                 </TabItem>
                 <TabItem Header="Materialisation">
                     <Grid DataContext="{Binding QueryBlocks}" Margin="10">
