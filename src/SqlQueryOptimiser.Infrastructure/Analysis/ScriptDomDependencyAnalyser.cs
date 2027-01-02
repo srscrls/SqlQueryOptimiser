@@ -11,7 +11,9 @@ public sealed class ScriptDomDependencyAnalyser(StringComparer? identifierCompar
         ArgumentNullException.ThrowIfNull(query);
         var prepared = (blocks ?? new ScriptDomQueryBlockAnalyser(identifierComparer)).Analyse(query);
         var result = new Analysis(prepared, identifierComparer ?? StringComparer.OrdinalIgnoreCase, indexAnalyser ?? new IndexAnalyser()).Run();
-        if (!prepared.Blocks.HasBoundaries || prepared.Blocks.Blocks.Count != 2 ||
+        if (!prepared.Blocks.HasBoundaries)
+            return result with { Ordering = OrderBinder.Read(result, identifierComparer ?? StringComparer.OrdinalIgnoreCase) };
+        if (prepared.Blocks.Blocks.Count != 2 ||
             prepared.Diagnostics.Concat(result.Diagnostics).Any(d => d.Severity != DiagnosticSeverity.Information) ||
             AggregateJoinPlanner.TryPlan(result) is not { } plan) return result;
         return result with { Query = prepared with { Blocks = prepared.Blocks with { AggregatePlan = plan } } };

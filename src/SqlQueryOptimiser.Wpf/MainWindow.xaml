@@ -128,6 +128,9 @@
                 <TabItem Header="Join _plan">
                     <views:JoinPlanView/>
                 </TabItem>
+                <TabItem Header="Grouping and sorting">
+                    <views:OrderingView/>
+                </TabItem>
                 <TabItem Header="Combined plans">
                     <views:CombinedPlansView/>
                 </TabItem>

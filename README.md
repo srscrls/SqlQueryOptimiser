@@ -220,6 +220,16 @@ Approx. rows and Used size sum SQL Server partition statistics by index before j
 
 Used size measures used pages at 8 KiB per page, including index structure, large objects and row overflow. Clustered indexes include table data. It excludes unused reserved space. If permission to read sys.dm_db_partition_stats is denied, the catalog retries with sys.partitions for counts. A dash marks an unavailable value, distinct from zero.
 
+## Grouping and sorting
+
+Under **Plan → Grouping and sorting**, select a row to inspect the chosen index, traversal direction, aggregate and sort. The grid compares access paths for the selected join driver. Page reads rank first, followed by estimated sort comparisons and working memory. The sort estimate uses N × log₂(N) comparisons. Workspace uses estimated row widths and cardinalities, with extra per-group overhead for hashing. Neither metric is an actual memory grant or a prediction of spills, CPU time or elapsed time.
+
+Stream aggregation benefits from contiguous grouping keys in any permutation. A single equality can fix a leading key. Multi-value predicates and ranges cannot do that. ORDER BY requires matching directions or a complete reversal of the remaining index keys. Missing clustered keys participate in the order of nonunique nonclustered indexes. A hash join breaks the ordering assumption. Sorting by an aggregate value still requires ordering the output groups.
+
+**Index recommendations** suggests covering keys and preserves mixed ASC/DESC directions in the script. Toggle candidates to compare aggregate and sort changes. The executable preview uses existing indexes only. It preserves ORDER BY and can request ORDER GROUP or HASH GROUP. SQL Server still chooses physical operators and may introduce sorts.
+
+The model targets regular base-table SELECTs and the supported grouped derived-table pattern below. It skips unsupported grouping expressions, grouping sets, window functions and distinct aggregates. Output cardinality estimates describe the grouping stage before HAVING, TOP or pagination. Sampled statistics and correlations can materially affect these estimates.
+
 ## Grouped derived tables in the join plan
 
 For a unique integer key filtered by a literal equality, the planner can follow an inner join into a derived table grouped by that key and one additional column. It compares pushing the equality into the aggregate and probing it with loops against reading the full aggregate for a hash join. It also costs subsequent dimension joins on the remaining grouping column. The generated SQL preserves grouping and joins that can change multiplicity.

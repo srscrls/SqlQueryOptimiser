@@ -63,6 +63,8 @@ public sealed class RecommendationsViewModel(IIndexRecommender recommender, IInd
             (Baseline.Pages > 0 ? $" ({savings / Baseline.Pages:P1})" : "");
         Summary = analysis == null ? "A complete analysis is required." :
             (Rows.Count == 0 ? "No new candidates.   " : "") + comparison + $"     •     Selected   {selected.Length}     •     Storage   {storage:N3} MiB";
+        if (Baseline?.Plan.Ordering.FirstOrDefault() is { } before && Simulation?.Plan.Ordering.FirstOrDefault() is { } after)
+            Summary += $"   •   Aggregate {before.Aggregation} → {after.Aggregation}   •   Sort {before.Sort} → {after.Sort}";
         PropertyChanged?.Invoke(this, new(null));
     }
 }

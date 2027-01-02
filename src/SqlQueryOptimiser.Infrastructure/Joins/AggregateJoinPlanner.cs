@@ -38,6 +38,8 @@ internal sealed class AggregateJoinPlanner
         var rows = best.Steps.Single(s => s.IsAggregate).OutputRows;
         var summary = $"Estimated logical reads · filtered loops {probe.Pages:N1} vs full aggregate hash {scan.Pages:N1}. " +
             $"Chosen {best.Pages:N1} pages · {rows:N1} matching groups. Uniform distinct values, no spills or CPU cost.";
+        if (best.Ordering.FirstOrDefault() is { } grouping)
+            summary += $" {grouping.Aggregation} aggregate inside the derived table.";
         double BlockReads(JoinPlan plan) => plan.Steps.Skip(1).TakeWhile(s => !s.IsAggregate).Sum(s => s.Pages);
         return best with
         {
@@ -171,10 +173,32 @@ internal sealed class AggregateJoinPlanner
             planner.Add(next, join, access);
             matches = access.OutputRows;
         }
+        OrderAlternative[] ordering = [];
+        if (select.QueryExpression is QuerySpecification { OrderByClause: null, UniqueRowFilter: not UniqueRowFilter.Distinct }
+            && body.SelectElements.OfType<SelectScalarExpression>().All(s => s.Expression is ColumnReferenceExpression
+                or FunctionCall { UniqueRowFilter: not UniqueRowFilter.Distinct, WithinGroupClause: null, OverClause: null }))
+        {
+            var inside = planner.steps.Skip(1).TakeWhile(s => !s.IsAggregate).ToArray();
+            var driverStep = inside[0];
+            var index = origin.Table.Indexes.FirstOrDefault(i => i.Name == driverStep.Index);
+            var groupedInput = origin == groupTable && driverStep.Reference == origin.Dependency.Reference && index != null &&
+                inside.Skip(1).All(s => s.Algorithm == "Nested loops") &&
+                new OrderRequirement(driverStep.Reference, push ? [baseKey.Name] : [], [baseKey.Name, second.Name], [], false)
+                    .Match(index, origin.Table).GroupedInput;
+            var width = 12d + inside.Sum(s =>
+            {
+                var dependency = analysis.Dependencies.First(d => d.Reference == s.Reference);
+                return query.ResolvedObjects[s.Reference].Columns.Where(c => dependency.Columns.Any(k => c.Name == k.Name))
+                    .Sum(c => c.AverageBytes ?? Math.Max(1, IndexSizeEstimator.MaxBytes(c)));
+            });
+            ordering = OrderAlternative.ForDerivedInput(driverStep, groupedInput, path.Rows, produced,
+                inside.Sum(s => s.Pages), width, Alias(derived));
+            select.OptimizerHints.Add(new OptimizerHint { HintKind = groupedInput ? OptimizerHintKind.OrderGroup : OptimizerHintKind.HashGroup });
+        }
         select.OptimizerHints.Add(new OptimizerHint { HintKind = OptimizerHintKind.ForceOrder });
         var sql = OptimisedSqlGenerator.Format(select).Sql;
         if (sql.Length == 0) return null;
-        return new("", planner.steps.Select((s, i) => s with { Number = i + 1 }).ToArray()) { AggregateSql = sql };
+        return new("", planner.steps.Select((s, i) => s with { Number = i + 1 }).ToArray()) { AggregateSql = sql, Ordering = ordering };
     }
 
     private bool Bind(DependencyAnalysis analysis, SelectStatement select)

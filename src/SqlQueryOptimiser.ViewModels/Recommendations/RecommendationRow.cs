@@ -10,7 +10,7 @@ public sealed class RecommendationRow(IndexRecommendation candidate, string scri
     public IndexRecommendation Candidate => candidate;
     public string Script => script;
     public string Table => string.Join(".", new[] { candidate.Table.Schema, candidate.Table.Name }.OfType<string>());
-    public string Keys => string.Join(", ", candidate.Index.OrderedKeys.Select(k => k.Column));
+    public string Keys => string.Join(", ", candidate.Index.OrderedKeys.Select(k => k.Column + (k.Descending ? " DESC" : "")));
     public string Includes => string.Join(", ", candidate.Index.IncludedColumns);
     public string Overlap => candidate.Overlaps.Count == 0 ? "None" : string.Join(", ", candidate.Overlaps);
     public double? ExistingPages { get; private set; }

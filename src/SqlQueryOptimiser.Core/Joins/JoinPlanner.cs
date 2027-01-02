@@ -18,7 +18,7 @@ public static class JoinPlanner
             return new("Separate query scopes remain. See Query blocks for estimates and rewrite details.", []);
         var joins = analysis.Conditions.Where(c => c.Join != null).ToArray();
         var tables = analysis.Query.UnderlyingTables.ToArray();
-        if (joins.Length == 0 && (tables.Length != 1 || !(analysis.Conditions.Any(c => c.Alternatives.Count > 0 || c.Predicates.Any(p => p.Bound?.ParameterName != null))
+        if (analysis.Ordering == null && joins.Length == 0 && (tables.Length != 1 || !(analysis.Conditions.Any(c => c.Alternatives.Count > 0 || c.Predicates.Any(p => p.Bound?.ParameterName != null))
             || analysis.Query.ResolvedObjects.Values.Any(t => t.Indexes.Any(i => i.Eligible && i.FilterPredicate != null))
             || costs.Values.Any(c => c.HasSeekPair))))
             return new("No bound joins.", []);
@@ -113,6 +113,8 @@ public static class JoinPlanner
         if (states[^1] is not { } best) return new("No connected join order found.", []);
         var note = fallback.Count == 0 ? "" : $"  •  Unfiltered fallback for {string.Join(", ", fallback)}";
         var plan = new JoinPlan("", best.Steps);
+        if (analysis.Ordering is { } requirement)
+            return OrderPlanner.Apply(analysis, requirement, plan, costs, note);
         return plan with
         {
             Summary = $"Estimated logical pages  {best.Pages:N2}   •   Rows read  {plan.RowsRead:N0}   •   " +

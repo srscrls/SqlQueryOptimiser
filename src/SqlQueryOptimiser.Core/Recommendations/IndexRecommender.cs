@@ -29,6 +29,18 @@ public sealed class IndexRecommender(IIndexSizeEstimator sizing, IndexCompressio
             var group = dependency.Columns.Where(c => c.Uses.Contains(ColumnUse.Grouping) ||
                 c.Uses.Contains(ColumnUse.Ordering)).Select(c => c.Name).Where(CanKey);
             var search = equalities.Concat(ranges.Take(1)).ToArray();
+            var order = analysis.Ordering?.Reference == dependency.Reference ? analysis.Ordering : null;
+            var orderedKeys = order?.SuggestedKeys() ?? [];
+            // A nonunique index can already satisfy the suffix through its clustered row locator.
+            bool CoversSequence(IndexMetadata index) => order != null && index.Eligible &&
+                index.TypeDescription is "CLUSTERED" or "NONCLUSTERED" &&
+                index.OrderedKeys.Take(order.Fixed.Length).Select(k => k.Column).ToHashSet().SetEquals(order.Fixed) &&
+                (!order.Grouped || order.Match(index, table).GroupedInput) &&
+                (!order.Sorted || order.ExpressionSort || order.Match(index, table).Direction != null) &&
+                CoveringIndexes.Missing(table, index, dependency.Columns, StringComparer.Ordinal).Length == 0;
+            if (order != null && orderedKeys.Length > order.Fixed.Length && orderedKeys.All(k => CanKey(k.Column)) &&
+                !table.Indexes.Any(CoversSequence))
+                Offer(orderedKeys.Select(k => k.Column), order.Purpose, sequence: orderedKeys);
             if (search.Length > 0) Offer(search, "Filter");
             foreach (var condition in conditions.Where(c => c.Join != null))
                 Offer(condition.Predicates.Select(p => p.Column).Where(CanKey), "Join");
@@ -36,7 +48,7 @@ public sealed class IndexRecommender(IIndexSizeEstimator sizing, IndexCompressio
                 Offer(alternative.Select(p => p.Column).Where(CanKey), "OR branch");
             if (joins.Length > 0 && search.Length > 0)
                 Offer(equalities.Concat(joins).Concat(ranges.Take(1)), "Filter and join");
-            if (joins.Length == 0 && search.Length == 0)
+            if (joins.Length == 0 && search.Length == 0 && orderedKeys.Length == 0)
                 Offer(group.Concat(required.Where(CanKey).OrderBy(k => IndexSizeEstimator.MaxBytes(columns[k]))).Take(1), "Scan");
 
             // The binding stage proves each conjunct for this occurrence. Parameters stay outside WHERE.
@@ -53,7 +65,7 @@ public sealed class IndexRecommender(IIndexSizeEstimator sizing, IndexCompressio
                     Offer(remaining.Length == 0 ? [filters[0].Column] : remaining, "Filtered", filters, rows);
             }
 
-            void Offer(IEnumerable<string> names, string purpose, LiteralFilter[]? terms = null, long? subset = null)
+            void Offer(IEnumerable<string> names, string purpose, LiteralFilter[]? terms = null, long? subset = null, IndexKey[]? sequence = null)
             {
                 var constraints = terms ?? [];
                 var filterSql = terms == null ? null : string.Join(" AND ", terms.Select(f => f.Sql));
@@ -65,14 +77,23 @@ public sealed class IndexRecommender(IIndexSizeEstimator sizing, IndexCompressio
                 if (includes.Length + keys.Length <= 1023 &&
                     !includes.Any(k => columns[k].SqlType is "text" or "ntext" or "image"))
                     Add(includes, purpose + " · covering");
-                if (terms == null && includes.Length > 0 && purpose != "Scan") Add([], purpose + " · narrow");
+                if (terms == null && sequence == null && includes.Length > 0 && purpose != "Scan") Add([], purpose + " · narrow");
 
                 void Add(string[] included, string reason)
                 {
                     var existing = table.Indexes.Where(i => i.Eligible &&
                         i.TypeDescription is "CLUSTERED" or "NONCLUSTERED").ToArray();
                     var proposed = result.Where(r => r.Table == table.Name).Select(r => r.Index);
-                    bool SameKeys(IndexMetadata i) => i.OrderedKeys.Select(k => k.Column).SequenceEqual(keys);
+                    bool Compatible(IndexMetadata i)
+                    {
+                        if (sequence == null || order == null) return true;
+                        var match = order.Match(i, table);
+                        return (!order.Grouped || match.GroupedInput) &&
+                            (!order.Sorted || order.ExpressionSort || match.Direction != null);
+                    }
+                    bool SameKeys(IndexMetadata i) => Compatible(i) && (i.OrderedKeys.Select(k => k.Column).SequenceEqual(keys)
+                        || sequence != null && i.OrderedKeys.Select(k => k.Column).SequenceEqual(keys.Except(implicitKeys))
+                            && i.OrderedKeys.Select(k => k.Column).Take(order!.Fixed.Length).SequenceEqual(order.Fixed));
                     bool SameFilter(IndexMetadata i) => terms == null ? i.FilterPredicate == null :
                         i.MatchedFilter.ToHashSet().SetEquals(constraints);
                     if (existing.Concat(proposed).Any(i => SameFilter(i) && i.TypeDescription == "NONCLUSTERED" && SameKeys(i) &&
@@ -86,7 +107,7 @@ public sealed class IndexRecommender(IIndexSizeEstimator sizing, IndexCompressio
                     var related = existing.Where(i => i.OrderedKeys.FirstOrDefault()?.Column == keys[0]).ToArray();
                     var stats = related.Where(i => i.FilterPredicate == null).OrderByDescending(i => i.Histogram.Count).ThenByDescending(i => i.AverageRowsPerLeadingValue != null).FirstOrDefault();
                     var index = new IndexMetadata(name, "NONCLUSTERED", false,
-                        keys.Select(k => new IndexKey(k)).ToArray(), included, filterSql, false, subset ?? table.ApproximateTableRows,
+                        sequence ?? keys.Select(k => new IndexKey(k)).ToArray(), included, filterSql, false, subset ?? table.ApproximateTableRows,
                         AverageRowsPerLeadingValue: stats?.AverageRowsPerLeadingValue)
                     {
                         MatchedFilter = constraints,
@@ -96,7 +117,7 @@ public sealed class IndexRecommender(IIndexSizeEstimator sizing, IndexCompressio
                     };
                     if (sizing.Estimate(table, index) is not { } size) return;
                     // A wider key with the same usable prefix may already provide a cheaper covering path.
-                    if (compression == IndexCompression.None && related.Any(i => SameFilter(i) && i.OrderedKeys.Take(keys.Length).Select(k => k.Column).SequenceEqual(keys)
+                    if (compression == IndexCompression.None && related.Any(i => SameFilter(i) && Compatible(i) && i.OrderedKeys.Take(keys.Length).Select(k => k.Column).SequenceEqual(keys)
                         && i.LeafPages <= size.Leaves && i.Depth <= size.Depth &&
                         (included.Length == 0 || CoveringIndexes.Missing(table, i, dependency.Columns, StringComparer.Ordinal).Length == 0)))
                         return;

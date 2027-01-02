@@ -42,6 +42,10 @@ public sealed class FilterCostsViewModel : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new(nameof(Paths)));
     }
 
+    public string OrderSummary => Plan.Ordering.Count > 0 ? Plan.Summary +
+        (Plan.AggregateSql == null ? "" : " The grid shows reads inside the derived table only.") :
+        "Analyse a supported SELECT with GROUP BY or ORDER BY on base table columns. Nested blocks and window functions need separate analysis.";
+
     public string PlanNotes => Plan.AggregateSql == null
         ? "Indented seeks are inputs to the intersection or union above. Step totals already include their page reads. Equal page costs favour smaller peak hash builds, then less row work. Peak is the largest individual hash estimate, excluding concurrent grants and spills."
         : "Indented tables belong to the indicated query block. GROUP BY compares filtered input reads with a full input scan. Its step adds zero reads because the input steps already include them. Matching groups assume a uniform distribution of the remaining key.";
@@ -59,6 +63,7 @@ public sealed class FilterCostsViewModel : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new(nameof(PlanRows)));
         PropertyChanged?.Invoke(this, new(nameof(Plan)));
         PropertyChanged?.Invoke(this, new(nameof(PlanNotes)));
+        PropertyChanged?.Invoke(this, new(nameof(OrderSummary)));
         PropertyChanged?.Invoke(this, new(nameof(Tables)));
         Selected = Tables.FirstOrDefault();
     }

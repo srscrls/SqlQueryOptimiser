@@ -1,0 +1,26 @@
+<UserControl x:Class="SqlQueryOptimiser.Wpf.Views.OrderingView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <DockPanel DataContext="{Binding FilterCosts}" Background="White">
+        <TextBlock DockPanel.Dock="Top" Margin="12,10" Text="{Binding OrderSummary}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        <TextBlock DockPanel.Dock="Bottom" Margin="12,8" Foreground="#346275" TextWrapping="Wrap"
+                   Text="Ranked by page reads, then sort comparisons and estimated workspace. Memory is an estimate of working data, excluding spills. Blank estimates need more statistics. See Index recommendations for proposed keys."/>
+        <TextBlock DockPanel.Dock="Bottom" Margin="12,6" TextWrapping="Wrap" Text="{Binding SelectedItem.Explanation, ElementName=Options}"/>
+        <DataGrid x:Name="Options" ItemsSource="{Binding Plan.Ordering}" IsSynchronizedWithCurrentItem="True" CanUserSortColumns="False">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Plan" Binding="{Binding Choice}"/>
+                <DataGridTextColumn Header="Driver index" Binding="{Binding Index}" MaxWidth="230"/>
+                <DataGridTextColumn Header="Access" Binding="{Binding Access}"/>
+                <DataGridTextColumn Header="Aggregate" MinWidth="94" Binding="{Binding Aggregation}"/>
+                <DataGridTextColumn Header="Sort" Binding="{Binding Sort}"/>
+                <DataGridTextColumn Header="Direction" Binding="{Binding Direction}"/>
+                <DataGridTextColumn Header="Reads" Binding="{Binding Reads, StringFormat=N1}"/>
+                <DataGridTextColumn Header="Input rows" Binding="{Binding InputRows, StringFormat=N1}"/>
+                <DataGridTextColumn Header="Output rows" Binding="{Binding OutputRows, StringFormat=N1}"/>
+                <DataGridTextColumn Header="Rows sorted" Binding="{Binding SortRows, StringFormat=N1}"/>
+                <DataGridTextColumn Header="Comparisons" MinWidth="105" Binding="{Binding Comparisons, StringFormat=N0}"/>
+                <DataGridTextColumn Header="Workspace KiB" MinWidth="99" Binding="{Binding MemoryKiB, StringFormat=N1}"/>
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</UserControl>

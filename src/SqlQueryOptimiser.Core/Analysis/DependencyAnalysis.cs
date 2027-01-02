@@ -5,5 +5,6 @@ public sealed record DependencyAnalysis(
     IReadOnlyList<ObjectDependency> Dependencies,
     IReadOnlyList<Diagnostic> Diagnostics)
 {
+    public OrderRequirement? Ordering { get; init; }
     public IReadOnlyList<AccessCondition> Conditions { get; init; } = [];
 }

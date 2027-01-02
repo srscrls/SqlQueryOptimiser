@@ -58,6 +58,9 @@ public class AggregateJoinTests : IObjectCatalog
         vm.Load(new DependencyReport(analysis, []));
         var plan = vm.Plan;
         Assert.Equal(4, vm.PlanRows.Count);
+        Assert.True(plan.Ordering[0].Hash);
+        Assert.Contains(plan.Ordering, o => o.Stream && o.Sort == "Input");
+        Assert.Contains("HASH GROUP", plan.AggregateSql);
         var aggregate = Assert.Single(vm.PlanRows, row => row.IsGroup);
         Assert.Equal("", aggregate.DisplayIndex);
         Assert.Equal("    h › Trades t", vm.PlanRows[1].DisplayTable);

@@ -17,8 +17,16 @@ public sealed class OptimisedSqlGenerator : IOptimisedSqlGenerator
         var parser = new TSql170Parser(true);
         using var input = new StringReader(query.BindingSql ?? query.Original.Sql);
         if (parser.Parse(input, out var errors) is not TSqlScript
-            { Batches: [{ Statements: [SelectStatement { WithCtesAndXmlNamespaces: null, Into: null,
-                QueryExpression: QuerySpecification { FromClause.TableReferences: [var root], ForClause: null } body } select] }] }
+            {
+                Batches: [
+                    {
+                        Statements: [SelectStatement
+                        {
+                            WithCtesAndXmlNamespaces: null, Into: null,
+                            QueryExpression: QuerySpecification { FromClause.TableReferences: [var root], ForClause: null } body
+                        } select]
+                    }]
+            }
             || errors.Count != 0)
             return Skip("Preview requires one SELECT with a single explicit join tree.");
 
@@ -92,15 +100,20 @@ public sealed class OptimisedSqlGenerator : IOptimisedSqlGenerator
             if (hint == JoinHint.None) return Skip("Unsupported join algorithm.");
             tree = new QualifiedJoin
             {
-                FirstTableReference = tree, SecondTableReference = inputs[i],
+                FirstTableReference = tree,
+                SecondTableReference = inputs[i],
                 QualifiedJoinType = outer ? QualifiedJoinType.LeftOuter : QualifiedJoinType.Inner,
-                JoinHint = hint, SearchCondition = conditions[i - 1]
+                JoinHint = hint,
+                SearchCondition = conditions[i - 1]
             };
         }
         body.FromClause.TableReferences[0] = tree;
         foreach (var hint in select.OptimizerHints.Where(h => h.HintKind is OptimizerHintKind.LoopJoin
             or OptimizerHintKind.HashJoin or OptimizerHintKind.MergeJoin or OptimizerHintKind.ForceOrder).ToArray())
             select.OptimizerHints.Remove(hint);
+        if (plan.Ordering.FirstOrDefault() is { } grouping && body.GroupByClause != null &&
+            !select.OptimizerHints.Any(h => h.HintKind is OptimizerHintKind.HashGroup or OptimizerHintKind.OrderGroup))
+            select.OptimizerHints.Add(new OptimizerHint { HintKind = grouping.Hash ? OptimizerHintKind.HashGroup : OptimizerHintKind.OrderGroup });
         select.OptimizerHints.Add(new OptimizerHint { HintKind = OptimizerHintKind.ForceOrder });
         return Format(select);
     }
@@ -178,8 +191,11 @@ public sealed class OptimisedSqlGenerator : IOptimisedSqlGenerator
             });
         table.TableHints.Add(index);
         if (seek.HasValue)
-            table.TableHints.Add(new TableHint { HintKind = seek.Value
-                ? TableHintKind.ForceSeek : TableHintKind.ForceScan });
+            table.TableHints.Add(new TableHint
+            {
+                HintKind = seek.Value
+                ? TableHintKind.ForceSeek : TableHintKind.ForceScan
+            });
     }
 
     private static Identifier Name(NamedTableReference table) => table.Alias ?? table.SchemaObject.BaseIdentifier;
