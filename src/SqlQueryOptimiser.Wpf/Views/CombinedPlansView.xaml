@@ -1,0 +1,32 @@
+<UserControl x:Class="SqlQueryOptimiser.Wpf.Views.CombinedPlansView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="7"/>
+            <RowDefinition Height="1.2*"/>
+        </Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,6">
+            <Button Content="Compare combination" Command="{Binding CompareCombinationCommand}"/>
+            <TextBlock Margin="10,0" VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding SearchResults.Summary}"/>
+        </DockPanel>
+        <DataGrid Grid.Row="1" ItemsSource="{Binding SearchResults.Plans}" SelectedItem="{Binding Combination, Mode=TwoWay}">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Rank" Binding="{Binding Estimate.Rank}"/>
+                <DataGridTextColumn Header="Block choices" Binding="{Binding Choices}" Width="*" MinWidth="260"/>
+                <DataGridTextColumn Header="Cost" Binding="{Binding Estimate.Cost, StringFormat=N2}"/>
+                <DataGridTextColumn Header="Reads" Binding="{Binding Estimate.Reads, StringFormat=N1}"/>
+                <DataGridTextColumn Header="Writes" Binding="{Binding Estimate.Writes, StringFormat=N0}"/>
+                <DataGridTextColumn Header="Est. CPU ms" Binding="{Binding Estimate.EstimatedCpuMs, StringFormat=N2}"/>
+                <DataGridTextColumn Header="Temp KB" Binding="{Binding Estimate.TempKb, StringFormat=N0}"/>
+            </DataGrid.Columns>
+        </DataGrid>
+        <GridSplitter Grid.Row="2"/>
+        <DockPanel Grid.Row="3">
+            <TextBlock DockPanel.Dock="Top" Margin="0,6" TextWrapping="Wrap" Text="{Binding Combination.Estimate.Explanation}"/>
+            <TextBox Style="{StaticResource Preview}" Text="{Binding Combination.Estimate.Sql, Mode=OneWay}"/>
+        </DockPanel>
+    </Grid>
+</UserControl>

@@ -1,4 +1,6 @@
 using System.IO;
+using System.Windows.Controls;
+using System.Windows.Input;
 using SqlQueryOptimiser.Core.Analysis;
 using System.Windows;
 using Microsoft.Win32;
@@ -24,16 +26,40 @@ public partial class MainWindow : Window
         Closed += (_, _) => viewModel.Cancel();
     }
 
-    private void OpenStatistics(object sender, RoutedEventArgs e)
+    private GridLength editorHeight;
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: StatisticsContext context })
-            new StatisticsWindow { Owner = this, DataContext = new StatisticsViewModel(context) }.ShowDialog();
+        if (e.Key == Key.F6 && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            if (!e.IsRepeat) FocusResults.IsChecked = FocusResults.IsChecked != true;
+            e.Handled = true;
+        }
+        base.OnPreviewKeyDown(e);
     }
 
-    private void OpenEstimate(object sender, RoutedEventArgs e)
+    private void ChangeLayout(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: IndexRow { OpenEstimate: { } create } })
-            new TippingPointWindow { Owner = this, DataContext = create() }.ShowDialog();
+        var focus = FocusResults.IsChecked == true;
+        if (focus) editorHeight = EditorRow.Height;
+        EditorRow.MinHeight = focus ? 0 : 105;
+        EditorRow.Height = focus ? new GridLength(0) : editorHeight;
+        DividerRow.Height = new GridLength(focus ? 0 : 8);
+        EditorPanel.Visibility = ConnectionBar.Visibility = EditorDivider.Visibility =
+            focus ? Visibility.Collapsed : Visibility.Visible;
+        FocusResults.Content = focus ? "Show editor   F6" : "Focus results   F6";
+    }
+
+    private void RevealDestination(object sender, SelectionChangedEventArgs e)
+    {
+        if (sender == e.OriginalSource && sender is TabControl { SelectedItem: TabItem tab })
+            Dispatcher.InvokeAsync(tab.BringIntoView, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    private void OpenStatistics(object sender, ExecutedRoutedEventArgs e)
+    {
+        if (e.Parameter is StatisticsContext context)
+            new StatisticsWindow { Owner = this, DataContext = new StatisticsViewModel(context) }.ShowDialog();
     }
 
     private void OpenBenchmark(object sender, RoutedEventArgs e)

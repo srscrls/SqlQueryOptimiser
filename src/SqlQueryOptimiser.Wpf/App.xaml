@@ -4,6 +4,6 @@
              xmlns:local="clr-namespace:SqlQueryOptimiser.Wpf"
              StartupUri="MainWindow.xaml">
     <Application.Resources>
-         
+        <ResourceDictionary Source="Themes/Controls.xaml"/>
     </Application.Resources>
 </Application>

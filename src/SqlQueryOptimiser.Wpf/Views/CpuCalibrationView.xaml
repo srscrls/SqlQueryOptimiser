@@ -1,0 +1,19 @@
+<UserControl x:Class="SqlQueryOptimiser.Wpf.Views.CpuCalibrationView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <DockPanel Margin="12">
+        <StackPanel DockPanel.Dock="Top">
+            <TextBlock TextWrapping="Wrap" Text="Runs single-threaded synthetic workloads in tempdb. Use on an idle server. Calibration applies to this connection until you change server or close the app."/>
+            <Button Content="Calibrate CPU" HorizontalAlignment="Left" Margin="0,8" Command="{Binding CalibrateCpuCommand}"/>
+            <TextBlock TextWrapping="Wrap" Margin="0,0,0,8" Text="Analyse again after calibration. Blank CPU estimates use default weights. Fallback marks operations below timing resolution."/>
+        </StackPanel>
+        <DataGrid ItemsSource="{Binding Cpu.Samples}">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Operator" Binding="{Binding Operation}"/>
+                <DataGridTextColumn Header="Net ms / 1,024 rows" Binding="{Binding MillisecondsPerK, StringFormat=N4}"/>
+                <DataGridTextColumn Header="Weight" Binding="{Binding Weight, StringFormat=N3}"/>
+                <DataGridTextColumn Header="Fallback" Binding="{Binding Fallback}"/>
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</UserControl>

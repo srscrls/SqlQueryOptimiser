@@ -1,0 +1,64 @@
+<UserControl x:Class="SqlQueryOptimiser.Wpf.Views.RelationshipsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="7"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <DockPanel>
+            <Button Content="Check data" Command="{Binding ValidateRelationshipsCommand}" Margin="0,0,14,0"/>
+            <TextBlock Text="{Binding Relationships.Summary}" VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        </DockPanel>
+        <TextBlock Grid.Row="1" Margin="0,6" TextWrapping="Wrap"
+                   Text="Checks can scan entire tables. Counts show orphan rows or duplicate key groups. Excess rows count duplicates beyond the first. Clear results do not establish trust."/>
+        <DataGrid Grid.Row="2" ItemsSource="{Binding Relationships.Report.Findings}" SelectedItem="{Binding Relationships.Selected, Mode=TwoWay}">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Scope" Binding="{Binding Scope}"/>
+                <DataGridTextColumn Header="Relationship" Binding="{Binding Relationship}"/>
+                <DataGridTextColumn Header="Status" Binding="{Binding Status}"/>
+                <DataGridTextColumn Header="Check" Binding="{Binding CheckResult}"/>
+                <DataGridTextColumn Header="Measure" Binding="{Binding Units}"/>
+                <DataGridTextColumn Header="Count" Binding="{Binding Violations, StringFormat=N0}"/>
+                <DataGridTextColumn Header="Affected / excess rows" Binding="{Binding AffectedRows, StringFormat=N0}"/>
+                <DataGridTextColumn Header="Constraint / index" Binding="{Binding Name}"/>
+            </DataGrid.Columns>
+        </DataGrid>
+        <GridSplitter Grid.Row="3"/>
+        <DockPanel Grid.Row="4">
+            <TextBlock DockPanel.Dock="Top" Text="{Binding Relationships.Selected.Reason}" TextWrapping="Wrap" Margin="0,8"/>
+            <TabControl>
+                <TabItem Header="Potential join savings">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Margin="6" TextWrapping="Wrap"
+                                   Text="Across all analysed views, assuming proposed changes are enforced. Failed checks are excluded. Pages assume one full covering scan per input. Depth counts levels per probe. Actual logical reads depend on the plan."/>
+                        <DataGrid ItemsSource="{Binding Relationships.Report.Impact}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="View" Binding="{Binding Scope}"/>
+                                <DataGridTextColumn Header="Alias" Binding="{Binding Alias}"/>
+                                <DataGridTextColumn Header="Table" Binding="{Binding Table}"/>
+                                <DataGridTextColumn Header="Scan pages" Binding="{Binding ScanPages, StringFormat=N0}"/>
+                                <DataGridTextColumn Header="Index depth" Binding="{Binding LookupPages}"/>
+                                <DataGridTextColumn Header="Required changes" Binding="{Binding Requirements}"/>
+                                <DataGridTextColumn Header="Proof if enforced" Binding="{Binding Reason}"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </DockPanel>
+                </TabItem>
+                <TabItem Header="Check SQL">
+                    <TextBox Style="{StaticResource Preview}" Text="{Binding Relationships.Selected.CheckSql, Mode=OneWay}"/>
+                </TabItem>
+                <TabItem Header="Proposal preview">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Margin="6" TextWrapping="Wrap"
+                                   Text="Review business rules, permissions and existing data before making changes. No script is executed. Trusted or failed checks have no proposal."/>
+                        <TextBox Style="{StaticResource Preview}" Text="{Binding Relationships.Selected.ProposalSql, Mode=OneWay}"/>
+                    </DockPanel>
+                </TabItem>
+            </TabControl>
+        </DockPanel>
+    </Grid>
+</UserControl>

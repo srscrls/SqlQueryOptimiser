@@ -1,0 +1,31 @@
+<UserControl x:Class="SqlQueryOptimiser.Wpf.Views.MaterialisationView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid DataContext="{Binding QueryBlocks}" Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="7"/>
+            <RowDefinition Height="2*" MinHeight="72"/>
+        </Grid.RowDefinitions>
+        <StackPanel Margin="0,0,0,8">
+            <TextBlock Text="{Binding MaterialisationMessage}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            <TextBlock Text="Review the script, then choose Compare materialised on the Comparison tab. Local temp tables use tempdb. Separate statements may see concurrent changes."
+                       Foreground="#476273" TextWrapping="Wrap"/>
+        </StackPanel>
+        <DataGrid Grid.Row="1" ItemsSource="{Binding Materialisation.Steps}">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Temp table" Binding="{Binding Table}"/>
+                <DataGridTextColumn Header="Source" Binding="{Binding Source}"/>
+                <DataGridTextColumn Header="Uses" Binding="{Binding Uses}"/>
+                <DataGridTextColumn Header="Est. rows" Binding="{Binding Rows, StringFormat=N0}"/>
+                <DataGridTextColumn Header="Est. pages" Binding="{Binding Pages, StringFormat=N0}"/>
+                <DataGridTextColumn Header="Clustered key" Binding="{Binding IndexKeys}"/>
+                <DataGridTextColumn Header="Reason" Binding="{Binding Reason}"/>
+            </DataGrid.Columns>
+        </DataGrid>
+        <GridSplitter Grid.Row="2"/>
+        <TextBox Grid.Row="3" Margin="0,4,0,0" Style="{StaticResource Preview}"
+                 Text="{Binding Materialisation.Sql, Mode=OneWay}" AutomationProperties.Name="Materialisation script"/>
+    </Grid>
+</UserControl>

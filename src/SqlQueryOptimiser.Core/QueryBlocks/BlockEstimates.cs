@@ -1,0 +1,39 @@
+namespace SqlQueryOptimiser.Core.Analysis;
+
+public static class BlockEstimates
+{
+    public static int? Width(IReadOnlyList<BlockColumn> columns)
+    {
+        if (columns.Count == 0 || columns.Any(c => c.Bytes == null)) return null;
+        var variable = columns.Count(c => c.Type.ToLowerInvariant().Split('(')[0] is
+            "varchar" or "nvarchar" or "varbinary" or "sql_variant");
+        var width = 6 + (columns.Count + 7) / 8 + columns.Sum(c => (long)c.Bytes!.Value) +
+            (variable > 0 ? 2 + 2 * variable : 0);
+        return width <= int.MaxValue ? (int)width : null;
+    }
+
+    public static long? Pages(long? rows, int? bytes)
+    {
+        if (rows == 0) return 0;
+        if (rows is not > 0 || bytes is not (> 0 and <= 8060)) return null;
+        var capacity = 8096 / (bytes.Value + 2);
+        return 1 + (rows.Value - 1) / capacity;
+    }
+
+    public static long? Groups(long? rows, IEnumerable<double?> distinct)
+    {
+        if (rows == 0) return 0;
+        if (rows == null) return null;
+        double groups = 1;
+        foreach (var count in distinct)
+        {
+            if (count is not > 0) return null;
+            groups *= count.Value;
+            if (groups >= rows) return rows;
+        }
+        return Ceiling(groups);
+    }
+
+    public static long? Ceiling(double? value) => value is >= 0 and < long.MaxValue
+        ? (long)Math.Ceiling(value.Value) : null;
+}

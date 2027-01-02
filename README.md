@@ -26,16 +26,27 @@ dotnet run --project src/SqlQueryOptimiser.Wpf
 4. Select any column to inspect indexes for its entire table occurrence. Filtering the grid leaves the full coverage calculation intact. Seek potential and its reason appear alongside coverage. Drag the gaps between panels to resize them.
 5. Open **Expanded SQL** to inspect or copy the read-only expansion. The original editor text stays unchanged.
 
+## Navigating results
+
+The left menu groups the views by task. **Explore** shows columns, filters, joins, relationships, query blocks and expanded SQL. **Plan** covers costs, join order, combinations, index recommendations and materialisation. **Verify** contains the optimised SQL and comparison. CPU calibration is under **Tools**. The I/O benchmark opens separately from the top bar.
+
+- Press **F6** to hide the editor and connection controls. Press it again to restore the previous split.
+- Choose **Hide menu** to give wide grids the full window width. **Show menu** restores navigation.
+- Drag the horizontal dividers to resize related panels. Hover over a clipped cell to read its value.
+- Use **Wrap lines** in Expanded SQL or Optimised SQL. Select a strategy in Query blocks and open **Strategy SQL** for its preview.
+
 ## Dependencies
 
 - Core owns the SQL Server analysis model, analysis interfaces and external resource contracts.
 - Infrastructure implements Core interfaces for external resources. It includes a text file reader, ScriptDom parser, SQL connection factory and object catalog.
 - ViewModels depends only on Core and manages connection, editor, command and grid state.
-- Wpf hosts the views and wires infrastructure into view models.
+- Wpf hosts the views and wires infrastructure into view models. Each results screen has its own control in [Views](src/SqlQueryOptimiser.Wpf/Views). Secondary windows live in [Dialogs](src/SqlQueryOptimiser.Wpf/Dialogs) and shared styles in [Themes](src/SqlQueryOptimiser.Wpf/Themes).
+
+Code and tests are grouped by feature within each project. Top-level classes, records, interfaces and enums each have a file named after the type. Private nested implementation details stay in the owner's file. Folder names organise the source tree while existing namespaces preserve the public API.
 
 ## SQL Server analysis contracts
 
-The contracts in [Core/Analysis](src/SqlQueryOptimiser.Core/Analysis) define the planned pipeline. The parser, object catalog, recursive query expander and dependency analyser are implemented. The WPF application uses these stages through IDependencyService. Plan inspection, profiling and optimisation are pending.
+The [analysis contracts](src/SqlQueryOptimiser.Core/Contracts) define the pipeline. The WPF application uses the parser, object catalog, recursive query expander and dependency analyser through IDependencyService. The join planner and SQL generator handle supported query shapes.
 
 1. IQueryAnalyser accepts an AnalysisRequest. IQueryParser identifies references in T-SQL.
 2. IQueryExpander uses IObjectCatalog to resolve tables, views and functions. Preserve each reference ID throughout expansion so aliases and self-joins remain distinct.

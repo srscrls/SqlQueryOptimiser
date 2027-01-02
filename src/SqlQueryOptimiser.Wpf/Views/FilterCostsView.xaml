@@ -1,0 +1,56 @@
+<UserControl x:Class="SqlQueryOptimiser.Wpf.Views.FilterCostsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid DataContext="{Binding FilterCosts}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" MinHeight="86"/>
+            <RowDefinition Height="6"/>
+            <RowDefinition Height="1.5*" MinHeight="116"/>
+        </Grid.RowDefinitions>
+        <DockPanel Background="White">
+            <TextBlock DockPanel.Dock="Top" Margin="12,8" FontWeight="SemiBold"
+                       Text="Combined filters by table · lowest estimated page count before joins"/>
+            <DataGrid ItemsSource="{Binding Tables}" SelectedItem="{Binding Selected, Mode=TwoWay}" FrozenColumnCount="1">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Table" Binding="{Binding Table, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
+                    <DataGridTextColumn Header="Table rows" Binding="{Binding Estimate.TableRows, StringFormat=N0, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
+                    <DataGridTextColumn Header="Est. rows returned" Binding="{Binding Estimate.OutputRows, StringFormat=N0, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
+                    <DataGridTextColumn Header="Best index" Binding="{Binding Best.DisplayIndex, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
+                    <DataGridTextColumn Header="Access" Binding="{Binding Best.Operation, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
+                    <DataGridTextColumn Header="Est. pages" Binding="{Binding Best.Cost.Pages, StringFormat=N0, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
+                    <DataGridTextColumn Header="Filters" Binding="{Binding Filters, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
+                </DataGrid.Columns>
+            </DataGrid>
+        </DockPanel>
+        <GridSplitter Grid.Row="1"/>
+        <DockPanel Grid.Row="2" Background="White">
+            <DockPanel DockPanel.Dock="Top" Margin="12,8">
+                <CheckBox DockPanel.Dock="Right" Content="Show scan + lookup" IsChecked="{Binding ShowScanLookups}"/>
+                <TextBlock Text="{Binding Selected.Filters}" ToolTip="{Binding Selected.Filters}"
+                           Margin="0,0,12,0" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+            </DockPanel>
+            <TextBlock DockPanel.Dock="Bottom" Margin="12,5" Foreground="#346275" TextWrapping="Wrap"
+                       Text="Assumes independent columns, equal page costs and in-memory index intersections and unions. The lowest known total includes hidden scans. A dash means the estimate is unavailable."/>
+            <DataGrid ItemsSource="{Binding Paths}" RowStyle="{StaticResource GroupedAccessRow}" CanUserSortColumns="False" FrozenColumnCount="1">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Index" Binding="{Binding DisplayIndex, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
+                    <DataGridTemplateColumn Header="Statistics" CellTemplate="{StaticResource StatisticsButton}" Width="Auto"/>
+                    <DataGridTextColumn Header="Access" Binding="{Binding Operation, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
+                    <DataGridTextColumn Header="Total pages ↑" Binding="{Binding Cost.Pages, StringFormat=N0, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
+                    <DataGridTextColumn Header="Seek probes" Binding="{Binding Cost.Probes, StringFormat=N0, TargetNullValue=—}" Width="Auto"/>
+                    <DataGridTextColumn Header="Index pages" Binding="{Binding Cost.IndexPages, StringFormat=N0, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
+                    <DataGridTextColumn Header="Lookup pages" Binding="{Binding Cost.LookupPages, StringFormat=N0, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
+                    <DataGridTextColumn Header="Rows read" Binding="{Binding Cost.RowsRead, StringFormat=N0, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
+                    <DataGridTextColumn Header="Matched rows" Binding="{Binding MatchedRows, StringFormat=N0, TargetNullValue=—}" Width="Auto">
+                        <DataGridTextColumn.HeaderStyle>
+                            <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+                                <Setter Property="ToolTip" Value="Rows after combining index inputs, before any base-table lookup."/>
+                            </Style>
+                        </DataGridTextColumn.HeaderStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Lookups" Binding="{Binding Cost.LookupRows, StringFormat=N0, TargetNullValue=—, FallbackValue=—}" Width="Auto"/>
+                </DataGrid.Columns>
+            </DataGrid>
+        </DockPanel>
+    </Grid>
+</UserControl>

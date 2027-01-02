@@ -1,0 +1,27 @@
+<UserControl x:Class="SqlQueryOptimiser.Wpf.Views.JoinPlanView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <DockPanel DataContext="{Binding FilterCosts}" Background="White">
+        <TextBlock DockPanel.Dock="Top" Margin="12,10" Text="{Binding Plan.Summary}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        <TextBlock DockPanel.Dock="Bottom" Margin="12,8" Foreground="#346275" TextWrapping="Wrap"
+                   Text="{Binding PlanNotes}"/>
+        <DataGrid FrozenColumnCount="2" ItemsSource="{Binding PlanRows}" RowStyle="{StaticResource GroupedAccessRow}" CanUserSortColumns="False">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="#" MinWidth="36" Binding="{Binding Step.Number, FallbackValue=''}" Width="Auto"/>
+                <DataGridTextColumn Header="Table" MaxWidth="245" Binding="{Binding DisplayTable, FallbackValue=''}" Width="Auto"/>
+                <DataGridTextColumn Header="Method" Binding="{Binding Step.Algorithm, FallbackValue=''}" Width="Auto"/>
+                <DataGridTextColumn Header="Access" Binding="{Binding Access}" Width="Auto"/>
+                <DataGridTextColumn Header="Pages" Binding="{Binding Pages, StringFormat=N2, TargetNullValue=—}" Width="Auto"/>
+                <DataGridTextColumn Header="Est. rows" MinWidth="88" Binding="{Binding Rows, StringFormat=N2, TargetNullValue=—}" Width="Auto"/>
+                <DataGridTextColumn Header="Loop pages" MinWidth="96" Binding="{Binding Step.LoopPages, StringFormat=N2, TargetNullValue=—, FallbackValue=''}" Width="Auto"/>
+                <DataGridTextColumn Header="Hash pages" MinWidth="96" Binding="{Binding Step.HashPages, StringFormat=N2, TargetNullValue=—, FallbackValue=''}" Width="Auto"/>
+                <DataGridTextColumn Header="Index" Binding="{Binding DisplayIndex}" Width="Auto"/>
+                <DataGridTemplateColumn Header="Statistics" MinWidth="90" CellTemplate="{StaticResource StatisticsButton}" Width="Auto"/>
+                <DataGridTextColumn Header="Est. rows read" Binding="{Binding RowsRead, StringFormat=N2, TargetNullValue=—}" Width="Auto"/>
+                <DataGridTextColumn Header="Build rows" Binding="{Binding Step.Build.Rows, StringFormat=N0, FallbackValue=—}" Width="Auto"/>
+                <DataGridTextColumn Header="Hash KiB" Binding="{Binding Step.Build.KiB, StringFormat=N2, FallbackValue=—}" Width="Auto"/>
+                <DataGridTextColumn Header="Join condition" Binding="{Binding Step.Condition, FallbackValue=''}" Width="Auto"/>
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</UserControl>

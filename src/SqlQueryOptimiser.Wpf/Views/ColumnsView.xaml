@@ -1,0 +1,143 @@
+<UserControl x:Class="SqlQueryOptimiser.Wpf.Views.ColumnsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Background="#F1F5F8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="1.32*" MinHeight="119"/>
+            <RowDefinition Height="8"/>
+            <RowDefinition Height="1*" MinHeight="104"/>
+        </Grid.RowDefinitions>
+        <DockPanel Grid.Row="0" Background="White">
+            <DockPanel DockPanel.Dock="Top" Height="44">
+                <TextBox DockPanel.Dock="Right" x:Name="SearchBox" Width="190" Margin="4,6,8,6"
+                         Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" ToolTip="Filter by table, alias or column"/>
+                <Label DockPanel.Dock="Right" Content="_Filter" VerticalAlignment="Center" Target="{Binding ElementName=SearchBox}"/>
+                <TextBlock Text="Required columns" Style="{StaticResource Section}"/>
+            </DockPanel>
+            <DataGrid ItemsSource="{Binding Columns}" SelectedItem="{Binding SelectedColumn, Mode=TwoWay}" FrozenColumnCount="1">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Table" Binding="{Binding Table}" Width="2*" MinWidth="132"/>
+                    <DataGridTextColumn Header="Alias" Binding="{Binding Alias}"/>
+                    <DataGridTextColumn Header="Ref" Binding="{Binding Reference}" MinWidth="48"/>
+                    <DataGridTextColumn Header="Column" Binding="{Binding Name}" Width="2*" MinWidth="140"/>
+                    <DataGridTextColumn Header="Seek potential" Binding="{Binding Seek}" Width="Auto" MinWidth="116"/>
+                    <DataGridTextColumn Header="Data type" Binding="{Binding DataType}" Width="1.5*" MinWidth="114"/>
+                    <DataGridCheckBoxColumn ElementStyle="{StaticResource Flag}" Header="Project" Binding="{Binding Project, Mode=OneWay}" Width="77"/>
+                    <DataGridCheckBoxColumn ElementStyle="{StaticResource Flag}" Header="Filter" Binding="{Binding Filter, Mode=OneWay}" Width="77"/>
+                    <DataGridCheckBoxColumn ElementStyle="{StaticResource Flag}" Header="Join" Binding="{Binding Join, Mode=OneWay}" Width="77"/>
+                    <DataGridCheckBoxColumn ElementStyle="{StaticResource Flag}" Header="Group" Binding="{Binding Group, Mode=OneWay}" Width="77"/>
+                    <DataGridCheckBoxColumn ElementStyle="{StaticResource Flag}" Header="Order" Binding="{Binding Order, Mode=OneWay}" Width="77"/>
+                    <DataGridCheckBoxColumn ElementStyle="{StaticResource Flag}" Header="Argument" Binding="{Binding Argument, Mode=OneWay}" Width="93"/>
+                    <DataGridCheckBoxColumn ElementStyle="{StaticResource Flag}" Header="Indexed" Binding="{Binding Indexed, Mode=OneWay}" Width="77"/>
+                </DataGrid.Columns>
+            </DataGrid>
+        </DockPanel>
+        <GridSplitter Grid.Row="1"/>
+        <DockPanel Grid.Row="2" Background="White">
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Height="42">
+                <TextBlock Text="Index analysis" Style="{StaticResource Section}"/>
+                <TextBlock Text="{Binding IndexTitle}" VerticalAlignment="Center" Foreground="#346275"/>
+            </StackPanel>
+            <DataGrid ItemsSource="{Binding Indexes}" FrozenColumnCount="1" RowHeight="NaN" MinRowHeight="31">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Index" Binding="{Binding Name}" Width="Auto" MinWidth="98"/>
+                    <DataGridTemplateColumn Header="Statistics" CellTemplate="{StaticResource StatisticsButton}" Width="Auto"/>
+                    <DataGridTextColumn Header="Key columns" Binding="{Binding Keys}" Width="Auto" MinWidth="136"/>
+                    <DataGridTextColumn Header="State" Binding="{Binding State}" Width="Auto" MinWidth="82"/>
+                    <DataGridTemplateColumn Header="Tipping point" Width="Auto">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Button Content="Compare…" Click="OpenEstimate" Padding="8,2" Margin="4,1"
+                                        Visibility="{Binding CanEstimate, Converter={StaticResource Visible}}"
+                                        ToolTip="Compare this seek plus key lookups with a clustered scan"/>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Seek potential" Binding="{Binding Seek}" Width="Auto" MinWidth="118">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Seek}" Value="Yes"><Setter Property="Foreground" Value="#006D65"/></DataTrigger>
+                                    <DataTrigger Binding="{Binding Seek}" Value="No"><Setter Property="Foreground" Value="#963B1A"/></DataTrigger>
+                                    <DataTrigger Binding="{Binding Seek}" Value="Conditional"><Setter Property="Foreground" Value="#855600"/></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Expected rows returned" Binding="{Binding ExpectedRows, StringFormat=N0, TargetNullValue=—}" Width="Auto">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="ToolTip" Value="{Binding EstimateSource}"/>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Est. rows read" SortMemberPath="RowsRead" Binding="{Binding RowsReadDisplay, TargetNullValue=—}" Width="Auto">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="ToolTip" Value="{Binding EstimateSource}"/>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Seek reason" Binding="{Binding SeekReason}" Width="*" MinWidth="245">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="TextWrapping" Value="Wrap"/>
+                                <Setter Property="Margin" Value="0,5"/>
+                                <Setter Property="ToolTip" Value="{Binding SeekReason}"/>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Covering" ElementStyle="{StaticResource Coverage}" Binding="{Binding Covering}" Width="Auto" MinWidth="90"/>
+                    <DataGridTextColumn Header="Missing columns" Binding="{Binding Missing}" Width="Auto" MinWidth="136"/>
+                    <DataGridTextColumn Header="Included" Binding="{Binding Included}" Width="Auto" MinWidth="88"/>
+                    <DataGridTextColumn Header="Approx. rows" Binding="{Binding ApproximateRows, StringFormat=N0, TargetNullValue=—}"
+                                        SortMemberPath="ApproximateRows" Width="Auto" MinWidth="104">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource Metric}">
+                                <Setter Property="ToolTip" Value="Approximate rows in this index across all partitions. A filtered index may contain fewer rows than the table."/>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Used size" Binding="{Binding Size}" SortMemberPath="UsedBytes" Width="Auto" MinWidth="94">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource Metric}">
+                                <Setter Property="ToolTip" Value="Space used by all index pages. Clustered indexes include table data. A dash means statistics are unavailable."/>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Leaf pages" Binding="{Binding LeafPages, StringFormat=N0, TargetNullValue=—}"
+                                        Width="Auto" MinWidth="95">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource Metric}">
+                                <Setter Property="ToolTip" Value="In-row leaf pages across all partitions. Excludes LOB and overflow pages."/>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Intermediate levels" Binding="{Binding IntermediateLevels, TargetNullValue=—}"
+                                        Width="Auto" MinWidth="148" ElementStyle="{StaticResource Metric}"/>
+                    <DataGridTextColumn Header="Depth" Binding="{Binding Depth, TargetNullValue=—}" Width="Auto">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource Metric}">
+                                <Setter Property="ToolTip" Value="Maximum root-to-leaf levels across partitions, including both endpoints. Intermediate levels exclude the root and leaf."/>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridCheckBoxColumn Header="Unique" Binding="{Binding IsUnique, Mode=OneWay}" Width="80">
+                        <DataGridCheckBoxColumn.CellStyle>
+                            <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+                                <Setter Property="ToolTip" Value="Uniqueness applies to the complete key within the index filter. One-to-one joins require uniqueness on both sides."/>
+                            </Style>
+                        </DataGridCheckBoxColumn.CellStyle>
+                        <DataGridCheckBoxColumn.ElementStyle>
+                            <Style TargetType="CheckBox" BasedOn="{StaticResource Flag}"/>
+                        </DataGridCheckBoxColumn.ElementStyle>
+                    </DataGridCheckBoxColumn>
+                    <DataGridTextColumn Header="Type" Binding="{Binding Type}" Width="Auto" MinWidth="114"/>
+                    <DataGridTextColumn Header="Index filter" Binding="{Binding FilterPredicate}" Width="Auto" MaxWidth="290"/>
+                    <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="Auto" MinWidth="82"/>
+                </DataGrid.Columns>
+            </DataGrid>
+        </DockPanel>
+    </Grid>
+</UserControl>

@@ -1,0 +1,324 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <BooleanToVisibilityConverter x:Key="Visible"/>
+    <Style TargetType="TabItem">
+        <Setter Property="Padding" Value="12,8"/>
+        <Setter Property="Foreground" Value="#486477"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TabItem">
+                    <Border x:Name="Tab" Background="#E1EBF1" BorderThickness="0,0,0,3" BorderBrush="Transparent"
+                            Margin="0,0,3,0" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter x:Name="Heading" ContentSource="Header" RecognizesAccessKey="True"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Tab" Property="Background" Value="#D5E5ED"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.55"/>
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Tab" Property="BorderBrush" Value="#00776E"/>
+                            <Setter TargetName="Tab" Property="Background" Value="White"/>
+                            <Setter Property="Foreground" Value="#005C56"/>
+                            <Setter TargetName="Heading" Property="TextElement.FontWeight" Value="SemiBold"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style TargetType="Button">
+        <Setter Property="Padding" Value="15,6"/>
+        <Setter Property="Background" Value="#E1ECF0"/>
+        <Setter Property="Foreground" Value="#16374C"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value="0.84"/></Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.54"/></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style TargetType="TextBox">
+        <Setter Property="BorderBrush" Value="#C9D6DE"/>
+        <Setter Property="Padding" Value="8,5"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style x:Key="Preview" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+        <Setter Property="IsReadOnly" Value="True"/>
+        <Setter Property="FontFamily" Value="Consolas"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="VerticalContentAlignment" Value="Top"/>
+        <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+        <Setter Property="HorizontalScrollBarVisibility" Value="Auto"/>
+        <Setter Property="Padding" Value="12"/>
+        <Setter Property="BorderThickness" Value="0,1,0,0"/>
+    </Style>
+    <!-- Column-only grids have no row header or select-all corner. Avoid the
+         default corner Width binding to a potentially negative fractional offset. -->
+    <Style x:Key="WrappableSql" TargetType="TextBox" BasedOn="{StaticResource Preview}">
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsChecked, ElementName=Wrap}" Value="True">
+                <Setter Property="TextWrapping" Value="Wrap"/>
+                <Setter Property="HorizontalScrollBarVisibility" Value="Disabled"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+    <ControlTemplate x:Key="ColumnScroller" TargetType="ScrollViewer">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <DataGridColumnHeadersPresenter x:Name="PART_ColumnHeadersPresenter"/>
+            <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Grid.Row="1"
+                CanContentScroll="{TemplateBinding CanContentScroll}" Content="{TemplateBinding Content}"
+                ContentTemplate="{TemplateBinding ContentTemplate}"/>
+            <ScrollBar x:Name="PART_VerticalScrollBar" Grid.Column="1" Grid.Row="1"
+                Orientation="Vertical" Maximum="{TemplateBinding ScrollableHeight}"
+                ViewportSize="{TemplateBinding ViewportHeight}" Value="{TemplateBinding VerticalOffset}"
+                Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"/>
+            <ScrollBar x:Name="PART_HorizontalScrollBar" Grid.Row="2" Orientation="Horizontal"
+                Maximum="{TemplateBinding ScrollableWidth}" ViewportSize="{TemplateBinding ViewportWidth}"
+                Value="{TemplateBinding HorizontalOffset}" Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}"/>
+        </Grid>
+    </ControlTemplate>
+    <Style TargetType="DataGrid">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="DataGrid">
+                    <Border Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
+                        <ScrollViewer x:Name="DG_ScrollViewer" Focusable="False" CanContentScroll="True"
+                            HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                            Template="{StaticResource ColumnScroller}">
+                            <ItemsPresenter/>
+                        </ScrollViewer>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="IsReadOnly" Value="True"/>
+        <Setter Property="AutoGenerateColumns" Value="False"/>
+        <Setter Property="CanUserAddRows" Value="False"/>
+        <Setter Property="HeadersVisibility" Value="Column"/>
+        <Setter Property="SelectionMode" Value="Single"/>
+        <Setter Property="GridLinesVisibility" Value="Horizontal"/>
+        <Setter Property="HorizontalGridLinesBrush" Value="#E7EDF2"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Background" Value="White"/>
+        <Setter Property="AlternatingRowBackground" Value="#F7FAFC"/>
+        <Setter Property="RowHeight" Value="32"/>
+        <Setter Property="FrozenColumnCount" Value="1"/>
+        <Setter Property="MaxColumnWidth" Value="420"/>
+        <Setter Property="MinColumnWidth" Value="72"/>
+        <Setter Property="ColumnWidth" Value="Auto"/>
+    </Style>
+    <Style TargetType="DataGridColumnHeader">
+        <Setter Property="ToolTip" Value="{Binding RelativeSource={RelativeSource Self}, Path=Content}"/>
+        <Setter Property="MinHeight" Value="34"/>
+        <Setter Property="ContentTemplate">
+            <Setter.Value>
+                <DataTemplate>
+                    <TextBlock Text="{Binding}" TextWrapping="Wrap" MaxHeight="36" TextTrimming="CharacterEllipsis"/>
+                </DataTemplate>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="Background" Value="#E1EBF1"/>
+        <Setter Property="Foreground" Value="#304D63"/>
+        <Setter Property="Padding" Value="8,6"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style TargetType="DataGridCell">
+        <Setter Property="ToolTip" Value="{Binding RelativeSource={RelativeSource Self}, Path=Content.(TextBlock.Text), FallbackValue={x:Null}}"/>
+        <Setter Property="ToolTipService.ShowDuration" Value="30000"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="DataGridCell">
+                    <Border Background="{TemplateBinding Background}" Padding="8,0">
+                        <ContentPresenter VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsSelected" Value="True">
+                <Setter Property="Background" Value="#C6EEE6"/>
+                <Setter Property="Foreground" Value="#103F42"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+    <Style x:Key="Flag" TargetType="CheckBox">
+        <Setter Property="IsHitTestVisible" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <TextBlock x:Name="Mark" HorizontalAlignment="Center" Foreground="#ADC1CE" Text="·"/>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Mark" Property="Text" Value="✓"/>
+                            <Setter TargetName="Mark" Property="Foreground" Value="#006D65"/>
+                            <Setter TargetName="Mark" Property="FontWeight" Value="Bold"/>
+                            <Setter TargetName="Mark" Property="FontSize" Value="16"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="Metric" TargetType="TextBlock">
+        <Setter Property="TextAlignment" Value="Right"/>
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+    </Style>
+    <Style x:Key="Coverage" TargetType="TextBlock">
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Covering}" Value="Yes">
+                <Setter Property="Foreground" Value="#006D65"/>
+                <Setter Property="FontWeight" Value="Bold"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Covering}" Value="No">
+                <Setter Property="Foreground" Value="#963B1A"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+    <Style TargetType="GridSplitter">
+        <Setter Property="ToolTip" Value="Drag to adjust the panel heights"/>
+        <Setter Property="Background" Value="#E3EDF2"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="GridSplitter">
+                    <Grid Background="{TemplateBinding Background}">
+                        <Border Width="42" Height="2" CornerRadius="1" Background="#7F9EAE"/>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+        <Setter Property="ResizeDirection" Value="Rows"/>
+        <Setter Property="ResizeBehavior" Value="PreviousAndNext"/>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#9FCACA"/></Trigger>
+        </Style.Triggers>
+    </Style>
+    <Style x:Key="Section" TargetType="TextBlock">
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="FontSize" Value="16"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Margin" Value="12,0"/>
+    </Style>
+    <Style x:Key="GroupedAccessRow" TargetType="DataGridRow">
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsGroup}" Value="True">
+                <Setter Property="Background" Value="#DDF2EF"/>
+                <Setter Property="Foreground" Value="#10564F"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="BorderBrush" Value="#62AFA5"/>
+                <Setter Property="BorderThickness" Value="3,1,0,0"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsBranch}" Value="True">
+                <Setter Property="Background" Value="#F1FAF9"/>
+                <Setter Property="BorderBrush" Value="#62AFA5"/>
+                <Setter Property="BorderThickness" Value="3,0,0,0"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+    <DataTemplate x:Key="ScenarioGrid">
+        <DataGrid ItemsSource="{Binding}" CanUserSortColumns="False">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Table" Binding="{Binding Table}" Width="Auto"/>
+                <DataGridTextColumn Header="Access" Binding="{Binding Method}" Width="Auto"/>
+                <DataGridTextColumn Header="Pages" Binding="{Binding Pages, StringFormat=N2, TargetNullValue=—}" Width="Auto"/>
+                <DataGridTextColumn Header="Index" Binding="{Binding Index}" Width="Auto"/>
+            </DataGrid.Columns>
+        </DataGrid>
+    </DataTemplate>
+    <DataTemplate x:Key="StatisticsButton">
+        <Button Content="Details" Padding="8,2" Margin="3,2" MinWidth="0" Command="ApplicationCommands.Properties" CommandParameter="{Binding Statistics}">
+            <Button.Style>
+                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding Statistics}" Value="{x:Null}">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Button.Style>
+        </Button>
+    </DataTemplate>
+    <DataTemplate x:Key="AccessIndexes">
+        <DockPanel Background="White">
+            <DockPanel DockPanel.Dock="Top" Margin="12,8">
+                <CheckBox DockPanel.Dock="Right" IsChecked="{Binding ShowAllIndexes}" Content="Show all indexes"/>
+                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
+            </DockPanel>
+            <TextBlock DockPanel.Dock="Bottom" Margin="12,5" Foreground="#346275" TextWrapping="Wrap"
+                       Text="Seeks ranked by estimated pages including lookups. Coverage uses all required columns."/>
+            <DataGrid ItemsSource="{Binding Indexes}" RowStyle="{StaticResource GroupedAccessRow}" CanUserSortColumns="False">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Index" Binding="{Binding DisplayIndex}" Width="Auto"/>
+                    <DataGridTemplateColumn Header="Statistics" CellTemplate="{StaticResource StatisticsButton}" Width="Auto"/>
+                    <DataGridTextColumn Header="Key columns" Binding="{Binding Keys}" Width="Auto"/>
+                    <DataGridTextColumn Header="State" Binding="{Binding DisplayState}" Width="Auto"/>
+                    <DataGridTextColumn Header="Seek potential" Binding="{Binding Seek}" Width="Auto"/>
+                    <DataGridTextColumn Header="Est. rows" Binding="{Binding ExpectedRows, StringFormat=N0, TargetNullValue=—}" Width="Auto"/>
+                    <DataGridTextColumn Header="Index filter" Binding="{Binding FilterDisplay}" Width="Auto" MaxWidth="290"/>
+                    <DataGridTextColumn Header="Seek pages ↑" Binding="{Binding EstimatedPages, StringFormat=N0, TargetNullValue=—}" Width="Auto"/>
+                    <DataGridTextColumn Header="Leaf pages" Binding="{Binding LeafPages, StringFormat=N0, TargetNullValue=—}" Width="Auto"/>
+                    <DataGridTextColumn Header="Covering" Binding="{Binding Covering}" Width="Auto"/>
+                    <DataGridTextColumn Header="Size" Binding="{Binding Size}" Width="Auto"/>
+                    <DataGridTextColumn Header="Missing" Binding="{Binding Missing}" Width="Auto"/>
+                    <DataGridTextColumn Header="Seek reason" Binding="{Binding SeekReason}" Width="Auto"/>
+                </DataGrid.Columns>
+            </DataGrid>
+        </DockPanel>
+    </DataTemplate>
+    <Style TargetType="ToggleButton">
+        <Setter Property="Foreground" Value="#163D55"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Surface" BorderThickness="1" BorderBrush="#CBDCE5" Background="#F0F6F9"
+                            CornerRadius="4" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Surface" Property="Background" Value="#D0EFEA"/>
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Surface" Property="BorderBrush" Value="#008577"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style TargetType="GridViewColumnHeader">
+        <Setter Property="Background" Value="#E1EBF1"/>
+        <Setter Property="Padding" Value="6,8"/>
+        <Setter Property="Foreground" Value="#173E56"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style TargetType="ToolTip">
+        <Setter Property="MaxWidth" Value="620"/>
+        <Setter Property="Padding" Value="10,6"/>
+        <Setter Property="ContentTemplate">
+            <Setter.Value><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate></Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>
