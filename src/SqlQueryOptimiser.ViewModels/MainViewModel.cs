@@ -16,12 +16,15 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private CancellationTokenSource? operation;
     public AccessTabViewModel Filters { get; } = new();
     public FilterCostsViewModel FilterCosts { get; } = new();
+    public RecommendationsViewModel? Recommendations { get; }
     public AccessTabViewModel Joins { get; } = new();
     private ColumnRow[] allRows = [];
 
     public MainViewModel(IQueryFileReader files, IDatabaseBrowser browser, IDependencyService service,
-        IOptimisedSqlGenerator? generator = null, IQueryComparisonService? comparisonService = null)
+        IOptimisedSqlGenerator? generator = null, IQueryComparisonService? comparisonService = null,
+        RecommendationsViewModel? recommendations = null)
     {
+        Recommendations = recommendations;
         this.comparisonService = comparisonService;
         this.generator = generator;
         this.files = files;
@@ -187,6 +190,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         Diagnostics = string.Join(Environment.NewLine, report.Diagnostics.Select(d => $"{d.Severity}: {d.Message}"));
         Filters.Load(report, joins: false);
         FilterCosts.Load(report);
+        Recommendations?.Load(report);
         Joins.Load(report, joins: true);
         allRows = AnalysisRows.Create(report).ToArray();
         ExpandedSql = report.Analysis?.Query.ExpandedSql ?? "";
@@ -235,6 +239,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OptimisedSql = new("", "Analyse a query to generate SQL.");
         Filters.Load(null, joins: false);
         FilterCosts.Load(null);
+        Recommendations?.Load(null);
         Joins.Load(null, joins: true);
         if (allRows.Length > 0)
         {

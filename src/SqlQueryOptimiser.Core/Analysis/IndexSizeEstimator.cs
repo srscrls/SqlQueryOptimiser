@@ -1,0 +1,99 @@
+namespace SqlQueryOptimiser.Core.Analysis;
+
+public sealed record IndexSize(long Rows, int LeafBytes, int BranchBytes, long Leaves, long BranchPages,
+    int Depth, bool VariableWidth, IReadOnlyList<string> ImplicitColumns)
+{
+    public int RowsPerPage => 8096 / (LeafBytes + 2);
+    public int Fanout => 8096 / (BranchBytes + 2);
+    public decimal Bytes => ((decimal)Leaves + BranchPages) * 8192;
+}
+
+public interface IIndexSizeEstimator
+{
+    IndexSize? Estimate(ObjectMetadata table, IndexMetadata index);
+}
+
+/// <summary>Uncompressed, fully packed nonclustered rowstore tree with a two-byte slot per record.</summary>
+public sealed class IndexSizeEstimator : IIndexSizeEstimator
+{
+    public IndexSize? Estimate(ObjectMetadata table, IndexMetadata index)
+    {
+        if (index.TypeDescription != "NONCLUSTERED" || index.OrderedKeys.Count == 0 ||
+            (index.ApproximateRows ?? table.ApproximateTableRows) is not long rows || rows < 0) return null;
+
+        var clustered = table.Indexes.FirstOrDefault(i => i.TypeDescription == "CLUSTERED");
+        var keys = index.OrderedKeys.Select(k => k.Column).ToArray();
+        var locator = clustered?.OrderedKeys.Select(k => k.Column).Except(keys).ToArray() ?? [];
+        var leaf = keys.Concat(locator).Concat(index.IncludedColumns).Distinct();
+        var branch = index.IsUnique ? keys : keys.Concat(locator);
+        var columns = table.Columns.ToDictionary(c => c.Name);
+        var variable = false;
+        int Width(IEnumerable<string> names, bool interior)
+        {
+            var bytes = interior ? 7 : 1; // record header and optional six-byte child pointer
+            int count = 0, vars = 0, bits = 0;
+            var nullable = false;
+            foreach (var name in names)
+            {
+                if (!columns.TryGetValue(name, out var column)) return 0;
+                count++;
+                nullable |= column.IsNullable;
+                if (column.SqlType == "bit") { bits++; continue; }
+                var width = MaxBytes(column);
+                if (width == 0) return 0;
+                if (IsVariable(column))
+                {
+                    variable = true;
+                    vars++;
+                    bytes += width == -1 ? 24 : (width + 1) / 2;
+                }
+                else bytes += width;
+            }
+            if (!interior || !index.IsUnique)
+            {
+                if (clustered == null) { bytes += 8; count++; }
+                else if (!clustered.IsUnique) { bytes += 4; count++; vars++; nullable = true; }
+            }
+            return bytes + (bits + 7) / 8 + (nullable ? 2 + (count + 7) / 8 : 0)
+                + (vars > 0 ? 2 + 2 * vars : 0);
+        }
+
+        var leafBytes = Width(leaf, false);
+        var branchBytes = Width(branch, true);
+        if (leafBytes is <= 0 or > 8060 || branchBytes is <= 0 or > 4046) return null;
+        var leaves = DivideUp(rows, 8096 / (leafBytes + 2));
+        var depth = leaves == 0 ? 0 : 1;
+        long branches = 0;
+        for (var pages = leaves; pages > 1;)
+        {
+            pages = DivideUp(pages, 8096 / (branchBytes + 2));
+            branches += pages;
+            depth++;
+        }
+        return new(rows, leafBytes, branchBytes, leaves, branches, depth, variable,
+            clustered == null ? ["Heap RID"] : locator.Except(index.IncludedColumns).ToArray());
+    }
+
+    private static long DivideUp(long value, int divisor) => value == 0 ? 0 : (value - 1) / divisor + 1;
+
+    private static bool IsVariable(ColumnMetadata column) => column.MaxBytes == -1 ||
+        column.SqlType.Split('(')[0] is "varchar" or "nvarchar" or "varbinary" or "sql_variant";
+
+    internal static int MaxBytes(ColumnMetadata column)
+    {
+        if (column.MaxBytes is int length) return length;
+        var type = column.SqlType.ToLowerInvariant().Split('(', ')');
+        return type[0] switch
+        {
+            "bit" or "tinyint" => 1,
+            "smallint" => 2,
+            "date" => 3,
+            "int" or "real" or "smallmoney" or "smalldatetime" => 4,
+            "bigint" or "float" or "money" or "datetime" or "datetime2" or "timestamp" => 8,
+            "uniqueidentifier" => 16,
+            "char" or "varchar" or "binary" or "varbinary" or "nchar" or "nvarchar"
+                when type.Length > 1 && int.TryParse(type[1], out var size) => type[0][0] == 'n' ? 2 * size : size,
+            _ => 0
+        };
+    }
+}

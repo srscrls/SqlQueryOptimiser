@@ -1,4 +1,5 @@
 using System.IO;
+using SqlQueryOptimiser.Core.Analysis;
 using System.Windows;
 using Microsoft.Win32;
 using SqlQueryOptimiser.Infrastructure;
@@ -16,7 +17,9 @@ public partial class MainWindow : Window
         var browser = new SqlDatabaseBrowser();
         var service = new DependencyService(browser, new ScriptDomQueryParser(), new ScriptDomDependencyAnalyser());
         viewModel = new MainViewModel(new QueryFileReader(), browser, service, new OptimisedSqlGenerator(),
-            new SqlQueryComparisonService());
+            new SqlQueryComparisonService(), new RecommendationsViewModel(
+                new IndexRecommender(new IndexSizeEstimator()), new IndexScenarioOptimiser(new IndexAnalyser()),
+                new IndexScriptGenerator()));
         DataContext = viewModel;
         Closed += (_, _) => viewModel.Cancel();
     }

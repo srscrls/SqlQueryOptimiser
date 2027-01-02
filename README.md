@@ -115,6 +115,16 @@ For a filter such as `WHERE a.CompanyRef = 103 OR a.AccountRef = 79`, **Filter c
 
 This comparison supports one OR group per table occurrence with separately estimable branches on distinct columns. Each branch needs an eligible seek and page statistics. Same-column equality lists use multiple probes on one index. The explicit UNION preview requires a unique clustered key and a supported single-table or inner-join query. It carries the row key through duplicate removal, preserving different rows with identical projected values. If needed it joins the distinct keys back to the clustered index before returning the requested columns.
 
+## Index recommendations
+
+After analysis, open **Index recommendations**. Covering candidates start checked and narrow alternatives start unchecked. **Simulate** rebuilds the filter costs and join plan with all checked indexes on a copy of the catalog. **Used** indicates which candidates the simulated access paths use. A selected index can be unused or tie an existing index. Compare the estimated total with and without it before deciding to keep it.
+
+**Plan comparison** shows both access orders. Grid page counts are per physical table, summed across aliases. Several candidates for one table repeat that table's saving. Use the summary for the whole-query difference. Without a supported join plan, multi-table queries show individual filter access costs only. **Size and SQL** explains the highlighted candidate. **Selected SQL** collects previews for the checked indexes. The app never executes these statements or adds hypothetical hints to the runnable query.
+
+Candidate keys use equality predicates, range bounds, join keys and eligible scan columns. Required output and residual columns become includes unless already stored in the key or implicit clustered locator. The search skips equivalent active nonclustered definitions and flags shared leading keys for review. It considers a bounded set of key orders. Matching leading-key statistics are reused when available. Missing statistics can leave seeks uncosted. Build and maintenance costs, write frequency and the wider workload require separate review.
+
+Sizing follows the [SQL Server nonclustered index sizing model](https://learn.microsoft.com/en-us/sql/relational-databases/databases/estimate-the-size-of-a-nonclustered-index?view=sql-server-ver17). The model assumes an uncompressed single tree with 8,096 usable bytes per page, two-byte slots and packed pages. The leaf includes the row locator. Nonunique indexes also carry it on upper levels. Included columns stay at the leaf. Each upper level is rounded up until only the root remains. Variable data uses half the declared maximum or a 24-byte placeholder for MAX. The model omits off-row storage, page splits, fill factor, compression and allocation metadata. Measured page counts and depth remain authoritative for existing indexes.
+
 ## Index rows and storage
 
 Approx. rows and Used size sum SQL Server partition statistics by index before joining key and included columns. Filtered indexes have their own counts. Both columns sort numerically. Counts are metadata estimates, unsuitable for enforcing hard table limits.

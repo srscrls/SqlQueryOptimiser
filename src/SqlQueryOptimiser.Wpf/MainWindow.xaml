@@ -207,6 +207,16 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+        <DataTemplate x:Key="ScenarioGrid">
+            <DataGrid ItemsSource="{Binding}" CanUserSortColumns="False">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Table" Binding="{Binding Table}" Width="Auto"/>
+                    <DataGridTextColumn Header="Access" Binding="{Binding Method}" Width="Auto"/>
+                    <DataGridTextColumn Header="Pages" Binding="{Binding Pages, StringFormat=N2, TargetNullValue=—}" Width="Auto"/>
+                    <DataGridTextColumn Header="Index" Binding="{Binding Index}" Width="Auto"/>
+                </DataGrid.Columns>
+            </DataGrid>
+        </DataTemplate>
         <DataTemplate x:Key="StatisticsButton">
             <Button Content="Details" Padding="8,2" Margin="3,2" MinWidth="0" Click="OpenStatistics" Tag="{Binding Statistics}">
                 <Button.Style>
@@ -631,6 +641,69 @@
                             </DataGrid.Columns>
                         </DataGrid>
                     </DockPanel>
+                </TabItem>
+                <TabItem Header="Index _recommendations">
+                    <Grid DataContext="{Binding Recommendations}" Background="White">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*" MinHeight="65"/>
+                            <RowDefinition Height="6"/>
+                            <RowDefinition Height="1.35*" MinHeight="85"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Margin="12,8" Text="{Binding Summary}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                        <DataGrid Grid.Row="1" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected, Mode=TwoWay}" FrozenColumnCount="2">
+                            <DataGrid.Columns>
+                                <DataGridTemplateColumn Header="Simulate" Width="Auto">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <CheckBox HorizontalAlignment="Center" IsChecked="{Binding Included, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="Table" Binding="{Binding Table}" Width="Auto"/>
+                                <DataGridTextColumn Header="Purpose" Binding="{Binding Candidate.Purpose}" Width="Auto"/>
+                                <DataGridTextColumn Header="Keys" Binding="{Binding Keys}" Width="Auto"/>
+                                <DataGridCheckBoxColumn Header="Used" Binding="{Binding Used, Mode=OneWay}" ElementStyle="{StaticResource Flag}" Width="Auto"/>
+                                <DataGridTextColumn Header="Current pages" Binding="{Binding ExistingPages, StringFormat=N2, TargetNullValue=—}" Width="Auto"/>
+                                <DataGridTextColumn Header="Simulated pages" Binding="{Binding ProposedPages, StringFormat=N2, TargetNullValue=—}" Width="Auto"/>
+                                <DataGridTextColumn Header="Table saving" Binding="{Binding TableSaving, StringFormat=N2, TargetNullValue=—}" Width="Auto"/>
+                                <DataGridTextColumn Header="Include" Binding="{Binding Includes}" Width="Auto" MaxWidth="300"/>
+                                <DataGridTextColumn Header="MiB" Binding="{Binding SizeMiB, StringFormat=N3}" Width="Auto"/>
+                                <DataGridTextColumn Header="Leaf pages" Binding="{Binding Candidate.Size.Leaves, StringFormat=N0}" Width="Auto"/>
+                                <DataGridTextColumn Header="Depth" Binding="{Binding Candidate.Size.Depth}" Width="Auto"/>
+                                <DataGridTextColumn Header="Overlapping indexes" Binding="{Binding Overlap}" Width="Auto"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" Background="#D3E0E6"/>
+                        <TabControl Grid.Row="3">
+                            <TabItem Header="Plan comparison">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Top" Text="Existing indexes" FontWeight="SemiBold" Margin="8,4"/>
+                                        <ContentControl Content="{Binding CurrentSteps}" ContentTemplate="{StaticResource ScenarioGrid}"/>
+                                    </DockPanel>
+                                    <DockPanel Grid.Column="1">
+                                        <TextBlock DockPanel.Dock="Top" Text="With selected indexes" FontWeight="SemiBold" Margin="8,4"/>
+                                        <ContentControl Content="{Binding ProposedSteps}" ContentTemplate="{StaticResource ScenarioGrid}"/>
+                                    </DockPanel>
+                                </Grid>
+                            </TabItem>
+                            <TabItem Header="Size and SQL">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <TextBox Style="{StaticResource Preview}" TextWrapping="Wrap" Text="{Binding Selected.Calculation, Mode=OneWay, FallbackValue=''}"/>
+                                    <TextBox Grid.Column="1" Style="{StaticResource Preview}" Text="{Binding Selected.Script, Mode=OneWay, FallbackValue=''}"/>
+                                </Grid>
+                            </TabItem>
+                            <TabItem Header="Selected SQL">
+                                <TextBox Style="{StaticResource Preview}" Text="{Binding SelectedSql, Mode=OneWay}"/>
+                            </TabItem>
+                        </TabControl>
+                        <TextBlock Grid.Row="4" Margin="12,5" Foreground="#346275" TextWrapping="Wrap"
+                                   Text="Simulation only. Page savings are per table across all selected indexes and repeat for that table. Storage assumes packed, uncompressed pages. No indexes are created."/>
+                    </Grid>
                 </TabItem>
                 <TabItem Header="_Optimised SQL">
                     <DockPanel>
