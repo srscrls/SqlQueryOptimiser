@@ -51,6 +51,61 @@ public class IndexSizeEstimatorTests
         Assert.Equal(["Heap RID"], size.ImplicitColumns);
     }
 
+    [Theory]
+    [InlineData(0, 16)]
+    [InlineData(4.25, 21)]
+    [InlineData(41, 36)]
+    [InlineData(-1, 36)]
+    [InlineData(double.NaN, 36)]
+    public void SampledPayloadIsRoundedUpAndInvalidSamplesFallBack(double length, int bytes)
+    {
+        var table = Table(2000);
+        table = table with { Columns = table.Columns.Select(c => c.Name == "Note" ? c with { AverageBytes = length } : c).ToArray() };
+        var size = estimator.Estimate(table, index with { IncludedColumns = ["Note"] })!;
+        Assert.Equal(bytes, size.LeafBytes);
+        Assert.Equal(15, size.BranchBytes);
+        Assert.Contains(bytes == 36 ? "fallback" : "sample", Assert.Single(size.WidthDetails));
+    }
+
+    [Fact]
+    public void VariableKeysUseMeasuredBytesAtBothLevels()
+    {
+        var table = Table(1000);
+        table = table with { Columns = table.Columns.Select(c => c with { AverageBytes = 6 }).ToArray() };
+        var size = estimator.Estimate(table, index with { OrderedKeys = [new("Note")] })!;
+        Assert.Equal(18, size.LeafBytes);
+        Assert.Equal(24, size.BranchBytes);
+        Assert.Single(size.WidthDetails);
+    }
+
+    [Fact]
+    public void UsesMedianOfEligiblePeersWithoutUsingTheTarget()
+    {
+        var target = index with { LeafPages = 500, LeafUtilisation = 0.01 };
+        var peer = index with { Name = "Peer", LeafPages = 15, LeafUtilisation = 0.7 };
+        var table = Table(10000) with
+        {
+            Indexes = [clustered, target, peer, peer with { Name = "Other", LeafUtilisation = 0.9 },
+                peer with { Name = "Tiny", LeafPages = 2 }, peer with { Name = "Disabled", IsDisabled = true },
+                peer with { Name = "Filtered", FilterPredicate = "Code > 0" }, peer with { Name = "Invalid", LeafUtilisation = 2 }]
+        };
+        var size = estimator.Estimate(table, target)!;
+        Assert.Equal(2, size.PeerCount);
+        Assert.Equal(0.8, size.LeafUtilisation, 8);
+        Assert.Equal(588, size.RowsPerPage);
+        Assert.Equal(18, size.Leaves);
+        Assert.Equal(1, estimator.Estimate(table with { ApproximateTableRows = 736 }, target)!.Leaves);
+    }
+
+    [Fact]
+    public void SingleIndexUsesPackedFallbackButIsAPeerForNewIndexes()
+    {
+        var peer = index with { LeafPages = 30, LeafUtilisation = 0.5 };
+        var table = Table(10000) with { Indexes = [clustered, peer] };
+        Assert.Equal(14, estimator.Estimate(table, peer)!.Leaves);
+        Assert.Equal(28, estimator.Estimate(table, peer with { Name = "New" })!.Leaves);
+    }
+
     [Fact]
     public void MissingCountsOrKeyMetadataDoNotInventSizes()
     {

@@ -16,6 +16,33 @@ public class LocalDbFactAttribute : FactAttribute
 public class SqlObjectCatalogIntegrationTests
 {
     [LocalDbFact]
+    public async Task SamplingIsOptionalAndCountsNullPayloadsAsZero()
+    {
+        var server = new SqlQueryOptimiser.Core.ServerConnection(@"(localdb)\MSSQLLocalDB");
+        var browser = new SqlDatabaseBrowser();
+        var name = "Sizing" + Guid.NewGuid().ToString("N");
+        using var scope = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
+        await using (var connection = await SqlDatabaseBrowser.Factory(server, "tempdb").OpenAsync())
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"""
+                CREATE TABLE dbo.[{name}] (Id int IDENTITY PRIMARY KEY, [N]]ote] nvarchar(20), Pad char(500));
+                INSERT dbo.[{name}] ([N]]ote], Pad)
+                SELECT v.note, 'x' FROM (VALUES (N'abc '), (NULL)) v(note)
+                CROSS JOIN (SELECT TOP (200) 1 AS n FROM sys.all_objects) t;
+                CREATE INDEX IX_Pad ON dbo.[{name}] (Pad);
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+        var plain = (await browser.GetCatalog(server with { SampleIndexSizes = false }, "tempdb").FindAsync(new(name, "dbo")))!;
+        Assert.All(plain.Columns, c => Assert.Null(c.AverageBytes));
+        Assert.All(plain.Indexes, i => Assert.Null(i.LeafUtilisation));
+        var sampled = (await browser.GetCatalog(server, "tempdb").FindAsync(new(name, "dbo")))!;
+        Assert.Equal(4d, sampled.Columns.Single(c => c.Name == "N]ote").AverageBytes);
+        Assert.InRange(sampled.Indexes.Single(i => i.Name == "IX_Pad").LeafUtilisation!.Value, 0.01, 1);
+    }
+
+    [LocalDbFact]
     public async Task WideClusteredKeyCreatesIntermediateLevels()
     {
         var server = new SqlQueryOptimiser.Core.ServerConnection(@"(localdb)\MSSQLLocalDB");

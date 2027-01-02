@@ -306,6 +306,8 @@
             <DockPanel Background="White">
                 <DockPanel DockPanel.Dock="Top" Height="44">
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="8,6">
+                        <CheckBox Content="Sample index sizes" IsChecked="{Binding SampleIndexSizes, Mode=TwoWay}" IsEnabled="{Binding IsIdle}" VerticalAlignment="Center" Margin="0,0,16,0"
+                                  ToolTip="Read sample column lengths and index page utilisation. SQL Server may scan smaller indexes. Clear for metadata-only sizing."/>
                         <Button Content="_Open SQL file…" Click="OpenFile" IsEnabled="{Binding IsIdle}" Margin="0,0,8,0"/>
                         <Button Content="Cancel" Command="{Binding CancelCommand}" Visibility="{Binding IsBusy, Converter={StaticResource Visible}}"/>
                         <Button Content="_Analyse   Ctrl+Enter" Background="#006D65" Foreground="White" Command="{Binding AnalyseCommand}"
@@ -702,7 +704,7 @@
                             </TabItem>
                         </TabControl>
                         <TextBlock Grid.Row="4" Margin="12,5" Foreground="#346275" TextWrapping="Wrap"
-                                   Text="Simulation only. Page savings are per table across all selected indexes and repeat for that table. Storage assumes packed, uncompressed pages. No indexes are created."/>
+                                   Text="Simulation only. Page savings are per table across all selected indexes and repeat for that table. See Size and SQL for sampling assumptions. No indexes are created."/>
                     </Grid>
                 </TabItem>
                 <TabItem Header="_Optimised SQL">

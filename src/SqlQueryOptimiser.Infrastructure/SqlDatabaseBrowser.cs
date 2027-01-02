@@ -46,6 +46,10 @@ public sealed class SqlDatabaseBrowser : IDatabaseBrowser
     public static IIoBenchmark CreateBenchmark(ServerConnection server) =>
         new SqlIoBenchmark(Factory(server, "tempdb", pooling: false));
 
-    public IObjectCatalog GetCatalog(ServerConnection server, string database) =>
-        new SqlObjectCatalog(Factory(server, database));
+    public IObjectCatalog GetCatalog(ServerConnection server, string database)
+    {
+        var factory = Factory(server, database);
+        var catalog = new SqlObjectCatalog(factory);
+        return server.SampleIndexSizes ? new SamplingObjectCatalog(catalog, factory) : catalog;
+    }
 }

@@ -10,6 +10,8 @@ public enum ObjectKind
 
 public sealed record ColumnMetadata(string Name, string SqlType, bool IsNullable)
 {
+    public bool VariableLength => MaxBytes == -1 || SqlType.Split('(')[0] is "varchar" or "nvarchar" or "varbinary" or "sql_variant";
+    public double? AverageBytes { get; init; }
     public int? MaxBytes { get; init; }
 }
 
@@ -34,6 +36,7 @@ public sealed record IndexMetadata(
     int? Depth = null,
     double? AverageRowsPerLeadingValue = null)
 {
+    public double? LeafUtilisation { get; init; }
     public StatisticsSnapshot? Statistics { get; init; }
     public IReadOnlyList<HistogramStep> Histogram { get; init; } = [];
     public int? IntermediateLevels => Depth is > 0 ? Math.Max(Depth.Value - 2, 0) : null;

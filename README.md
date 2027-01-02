@@ -1,6 +1,6 @@
 # SQL Query Optimiser
 
-A Windows desktop application for inspecting SQL Server column dependencies and existing indexes. Analyse uses metadata only. The Comparison tab can explicitly run the original and optimised queries. Edits are in memory only.
+A Windows desktop application for inspecting SQL Server column dependencies and existing indexes. Analyse reads metadata and, with **Sample index sizes** enabled, aggregate size measurements from the referenced tables. Clear this option for metadata-only analysis. The Comparison tab can explicitly run the original and optimised queries. Edits are in memory only.
 
 ## Comparing queries
 
@@ -123,7 +123,14 @@ After analysis, open **Index recommendations**. Covering candidates start checke
 
 Candidate keys use equality predicates, range bounds, join keys and eligible scan columns. Required output and residual columns become includes unless already stored in the key or implicit clustered locator. The search skips equivalent active nonclustered definitions and flags shared leading keys for review. It considers a bounded set of key orders. Matching leading-key statistics are reused when available. Missing statistics can leave seeks uncosted. Build and maintenance costs, write frequency and the wider workload require separate review.
 
-Sizing follows the [SQL Server nonclustered index sizing model](https://learn.microsoft.com/en-us/sql/relational-databases/databases/estimate-the-size-of-a-nonclustered-index?view=sql-server-ver17). The model assumes an uncompressed single tree with 8,096 usable bytes per page, two-byte slots and packed pages. The leaf includes the row locator. Nonunique indexes also carry it on upper levels. Included columns stay at the leaf. Each upper level is rounded up until only the root remains. Variable data uses half the declared maximum or a 24-byte placeholder for MAX. The model omits off-row storage, page splits, fill factor, compression and allocation metadata. Measured page counts and depth remain authoritative for existing indexes.
+Sizing follows the [SQL Server nonclustered index sizing model](https://learn.microsoft.com/en-us/sql/relational-databases/databases/estimate-the-size-of-a-nonclustered-index?view=sql-server-ver17). The model assumes an uncompressed single tree with 8,096 usable bytes per page and two-byte slots. The leaf includes the row locator. Nonunique indexes also carry it on upper levels. Included columns stay at the leaf. Upper levels use packed pages and round up until only the root remains. Measured page counts and depth remain authoritative for existing indexes.
+
+**Sample index sizes** is on by default. It adds two optional read-only measurements during analysis. Each has a five-second command timeout. The calculator shows the source of each width and the utilisation in **Size and SQL**.
+
+- SQL Server averages DATALENGTH over up to 8,192 rows, using repeatable page sampling on larger tables. NULL contributes zero payload bytes. MAX values longer than 8,000 bytes use a 24-byte in-row placeholder. Only aggregate widths are returned. Sampling requires SELECT access. Missing samples fall back to half the declared maximum or 24 bytes for MAX.
+- Leaf capacity uses the median page utilisation of other enabled, unfiltered nonclustered indexes on the same table with at least eight leaf pages. Partition averages are weighted by page count. The target index never supplies its own density. A single leaf or no eligible peers uses packed capacity. [SQL Server physical statistics in SAMPLED mode](https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-views/sys-dm-db-index-physical-stats-transact-sql?view=sql-server-ver17) can scan every page of small indexes, so sampling can increase I/O and warm the cache before a comparison.
+
+These measurements approximate the table's current storage patterns. A newly built index may have different density. Compression, off-row storage, partition boundaries, maintenance history and allocation metadata are outside the model.
 
 ## Index rows and storage
 

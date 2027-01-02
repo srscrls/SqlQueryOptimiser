@@ -57,11 +57,12 @@ public sealed class RecommendationRow(IndexRecommendation candidate, string scri
             return $"""
                 {candidate.Index.Name}
                 Implicit locator   {(s.ImplicitColumns.Count == 0 ? "Already in index" : string.Join(", ", s.ImplicitColumns))}
-                Leaf   8,096 / ({s.LeafBytes} bytes + 2 slot) → {s.RowsPerPage:N0} rows/page
+                Leaf   8,096 × {s.LeafUtilisation:P2} / ({s.LeafBytes} bytes + 2 slot) → {s.RowsPerPage:N0} rows/page
                 {s.Rows:N0} rows / {s.RowsPerPage:N0} rounded up → {s.Leaves:N0} leaf pages
                 Branch   8,096 / ({s.BranchBytes} bytes + 2 slot) → {s.Fanout:N0} children/page
                 {s.BranchPages:N0} upper pages   •   Depth {s.Depth}   •   {s.Bytes:N0} bytes
-                {(s.VariableWidth ? "Variable widths assume half maximum or 24 bytes for MAX." : "Fixed-width columns.")}
+                {(s.Leaves <= 1 ? "Single leaf or empty index" : s.PeerCount == 0 ? "Packed fallback. No eligible peers." : $"Median utilisation of {s.PeerCount} other indexes.")}
+                {(s.VariableWidth ? string.Join(", ", s.WidthDetails) : "Fixed-width columns.")}
                 Shared leading key   {Overlap}
                 """;
         }

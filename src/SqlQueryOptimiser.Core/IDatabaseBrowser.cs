@@ -2,7 +2,10 @@ using SqlQueryOptimiser.Core.Analysis;
 
 namespace SqlQueryOptimiser.Core;
 
-public sealed record ServerConnection(string Name, bool TrustServerCertificate = false);
+public sealed record ServerConnection(string Name, bool TrustServerCertificate = false)
+{
+    public bool SampleIndexSizes { get; init; } = true;
+}
 
 public interface IDatabaseBrowser
 {

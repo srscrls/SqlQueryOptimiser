@@ -76,7 +76,19 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
     }
 
-    public ServerConnection Connection => new(Server.Trim(), TrustServerCertificate);
+    public bool SampleIndexSizes
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            Changed();
+            Reset("Analyse again to update the index sizing estimates.");
+        }
+    } = true;
+
+    public ServerConnection Connection => new(Server.Trim(), TrustServerCertificate) { SampleIndexSizes = SampleIndexSizes };
 
     public bool CanBenchmark => IsIdle && Databases.Count > 0;
 
