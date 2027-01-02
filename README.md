@@ -4,7 +4,7 @@ A Windows desktop application for inspecting SQL Server column dependencies and 
 
 ## Comparing queries
 
-After analysis, review **Optimised SQL**. In **Comparison**, choose **Run both queries** to execute both SELECT statements against the selected database under your Windows identity. Only use SQL you trust. The button stays disabled until a plan and SQL preview exist. Cancel stops the current comparison. Each command has a 120-second timeout.
+After analysis, review **Optimised SQL** or **Materialisation**. In **Comparison**, choose **Compare optimised** or **Compare materialised** to run the original SELECT followed by that alternative under your Windows identity. Only use SQL you trust. Buttons are enabled when the corresponding preview is available. Cancel stops the current comparison. Each command has a 120-second timeout.
 
 The original runs first on the same connection. The second run may benefit from caching. No caches are cleared. The app consumes the results and compares row counts without storing or checking the values. English SQL Server STATISTICS IO and TIME messages supply logical reads (including LOB reads), CPU and elapsed time, excluding compilation. The comparison groups repeated table names and includes internal worktables in actual totals. Estimate error is optimised reads minus the recommended plan's estimated logical page visits.
 
@@ -85,6 +85,14 @@ Analyse a single SELECT and open **Query blocks**. Select a row to inspect its i
 The grid describes the query before block rewrites. Input rows follow the FROM clause, filtered rows follow WHERE, and output rows include grouping, DISTINCT and supported TOP limits. Local predicates use the filter estimator. Equality joins assume uniform overlapping values. Group estimates multiply independent distinct counts up to the input size. Missing statistics, recursive references and unsupported expressions can leave estimates blank. Width uses measured variable-length averages when available and declared sizes otherwise. Pages model full 8 KB pages with a 96-byte header and two-byte row slots. They estimate possible storage, not logical reads, a memory grant or an actual spool.
 
 **Rewrite** shows the SQL produced by the block analyser. A single-use CTE or derived table projecting direct columns from one base table can be flattened into a simple outer SELECT with optional inner joins. A comparison on a grouping key can also be copied below a simple GROUP BY while retaining the original predicate. Repeated references, correlation, outer joins, row limits, windows and set operations prevent these rewrites. Remaining boundaries suppress whole-query join ordering and page totals. **Optimised SQL** and **Compare** can still use a supported rewrite. No temporary tables or indexes are created by block analysis.
+
+## Temporary tables and CROSS APPLY
+
+**Materialisation** previews an optional alternative for a single SELECT. Analysis does not execute the script. Supported nonrecursive CTEs, derived tables and independent scalar, IN and EXISTS subqueries load into local temporary tables in dependency order. Repeated CTE references share a load. Simple single-consumer comparisons can also filter the load. For eligible CROSS APPLY projections, equality correlations become INNER JOIN conditions and local predicates stay on the right. Review the direct join in **Optimised SQL** or the staged join in **Materialisation**.
+
+The planner proposes one nonunique clustered index per eligible table using the first applicable consumer's equality keys and up to one range key, or a membership or reused output key. It checks the 900-byte key limit. A heap avoids an index build when the only filter already applies during loading. These are candidates to measure. Page estimates describe the data footprint and exclude build and execution I/O.
+
+**Compare materialised** accepts only a generated plan for the analysed SQL. It includes the load, index builds, final query and cleanup. The batch drops tables in reverse order and runs on a dedicated non-pooled connection. It consumes tempdb space and can observe concurrent changes between statements. Avoid using it when a single statement snapshot is required. Correlated scalar subqueries, recursive CTEs, row limits, windows, volatile functions and complex APPLY expressions can prevent generation. The app does not add an artificial TOP or ORDER BY to force an optimisation boundary.
 
 ## Parameters and filtered indexes
 

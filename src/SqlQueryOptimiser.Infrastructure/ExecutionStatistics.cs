@@ -35,8 +35,8 @@ internal sealed partial class ExecutionStatistics
             if (match.Success && long.TryParse(match.Groups["cpu"].Value, out var cpuMs) &&
                 long.TryParse(match.Groups["elapsed"].Value, out var elapsedMs))
             {
-                cpu = cpuMs;
-                elapsed = elapsedMs;
+                cpu = (cpu ?? 0) + cpuMs;
+                elapsed += elapsedMs;
             }
             else invalid = true;
         }

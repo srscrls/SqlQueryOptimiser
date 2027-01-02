@@ -5,6 +5,7 @@ public enum BlockKind { Main, Cte, Derived, Scalar, Exists, In, Apply, Branch }
 public sealed record BlockColumn(string Name, string Type, int? Bytes, bool? Nullable,
     IReadOnlyList<string> Origins, double? DistinctValues = null)
 {
+    public int? MaxBytes { get; init; }
     public string Lineage => string.Join(", ", Origins);
 }
 
@@ -15,6 +16,7 @@ public sealed record QueryBlock(int Id, int? ParentId, BlockKind Kind, string Na
     IReadOnlyList<string> OuterColumns, int References, long? InputRows, long? FilteredRows, long? OutputRows,
     string Explanation)
 {
+    public int StartOffset { get; init; }
     public bool Correlated => OuterColumns.Count > 0;
     public int? RowBytes => BlockEstimates.Width(Columns);
     public long? Pages => BlockEstimates.Pages(OutputRows, RowBytes);
@@ -23,6 +25,8 @@ public sealed record QueryBlock(int Id, int? ParentId, BlockKind Kind, string Na
 public sealed record BlockReport(IReadOnlyList<QueryBlock> Blocks, string? RewrittenSql,
     IReadOnlyList<string> Transformations, bool HasBoundaries)
 {
+    public IMaterialisationPlan? Materialisation { get; init; }
+    public string MaterialisationMessage { get; init; } = "No intermediate query block to materialise.";
     public static BlockReport Empty { get; } = new([], null, [], false);
 }
 

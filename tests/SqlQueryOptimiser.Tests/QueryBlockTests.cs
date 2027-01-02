@@ -92,7 +92,8 @@ public class QueryBlockTests : IObjectCatalog
         Assert.False(blocks.Blocks[0].Correlated);
         Assert.Equal(10, child.FilteredRows);
         Assert.Equal(kind == BlockKind.Scalar ? 1 : 10, child.OutputRows);
-        Assert.Null(blocks.RewrittenSql);
+        if (kind == BlockKind.Apply) Assert.Contains("INNER JOIN", blocks.RewrittenSql);
+        else Assert.Null(blocks.RewrittenSql);
         if (kind == BlockKind.Scalar) Assert.Equal("Teams.Id", blocks.Blocks[0].Columns[0].Lineage);
     }
 

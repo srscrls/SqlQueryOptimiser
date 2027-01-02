@@ -9,6 +9,8 @@ public sealed class QueryBlocksViewModel : INotifyPropertyChanged
     private QueryBlock? selected;
     public IReadOnlyList<QueryBlock> Blocks { get; private set; } = [];
     public string Summary { get; private set; } = "Analyse a SELECT to see query blocks.";
+    public IMaterialisationPlan? Materialisation { get; private set; }
+    public string MaterialisationMessage { get; private set; } = "Analyse a SELECT to see staging options.";
     public string Preview { get; private set; } = "";
     public QueryBlock? Selected
     {
@@ -32,6 +34,10 @@ public sealed class QueryBlocksViewModel : INotifyPropertyChanged
     {
         Blocks = report?.Blocks ?? [];
         Preview = report?.RewrittenSql ?? "";
+        Materialisation = report?.Materialisation;
+        MaterialisationMessage = report?.MaterialisationMessage ?? "Analyse a SELECT to see staging options.";
+        PropertyChanged?.Invoke(this, new(nameof(Materialisation)));
+        PropertyChanged?.Invoke(this, new(nameof(MaterialisationMessage)));
         Summary = report switch
         {
             null => "Analyse a SELECT to see query blocks.",

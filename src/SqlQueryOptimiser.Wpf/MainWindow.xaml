@@ -794,6 +794,33 @@
                         </TabControl>
                     </Grid>
                 </TabItem>
+                <TabItem Header="Materialisation">
+                    <Grid DataContext="{Binding QueryBlocks}" Margin="10">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="2*"/>
+                        </Grid.RowDefinitions>
+                        <StackPanel Margin="0,0,0,8">
+                            <TextBlock Text="{Binding MaterialisationMessage}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <TextBlock Text="Review the script, then choose Compare materialised on the Comparison tab. Local temp tables use tempdb. Separate statements may see concurrent changes."
+                                       Foreground="#476273" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <DataGrid Grid.Row="1" ItemsSource="{Binding Materialisation.Steps}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Temp table" Binding="{Binding Table}"/>
+                                <DataGridTextColumn Header="Source" Binding="{Binding Source}"/>
+                                <DataGridTextColumn Header="Uses" Binding="{Binding Uses}"/>
+                                <DataGridTextColumn Header="Est. rows" Binding="{Binding Rows, StringFormat=N0}"/>
+                                <DataGridTextColumn Header="Est. pages" Binding="{Binding Pages, StringFormat=N0}"/>
+                                <DataGridTextColumn Header="Clustered key" Binding="{Binding IndexKeys}"/>
+                                <DataGridTextColumn Header="Reason" Binding="{Binding Reason}"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <TextBox Grid.Row="2" Margin="0,8,0,0" Style="{StaticResource Preview}"
+                                 Text="{Binding Materialisation.Sql, Mode=OneWay}" AutomationProperties.Name="Materialisation script"/>
+                    </Grid>
+                </TabItem>
                 <TabItem Header="_Optimised SQL">
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Top" Margin="12,10" Foreground="#476273" TextWrapping="Wrap"
@@ -805,10 +832,15 @@
                 <TabItem Header="Co_mparison">
                     <DockPanel Background="White">
                         <DockPanel DockPanel.Dock="Top" Margin="12,8">
-                            <Button DockPanel.Dock="Left" Content="Run both queries" Command="{Binding CompareCommand}"
+                            <Button DockPanel.Dock="Left" Content="Compare materialised" Command="{Binding CompareMaterialisedCommand}"
+                                    Margin="0,0,10,0" ToolTip="Run the original query followed by the temporary-table script"/>
+                            <Button DockPanel.Dock="Left" Content="Compare optimised" Command="{Binding CompareCommand}"
                                     Margin="0,0,14,0" ToolTip="Execute the original SELECT followed by the optimised SELECT on the selected database"/>
                             <TextBlock VerticalAlignment="Center" Foreground="#346275" TextWrapping="Wrap"
-                                       Text="Analyse first. Runs each SELECT once, original first, without clearing the cache. The second query may benefit from cached data."/>
+                                       Text="Original runs first. The second plan may benefit from cached data."/>
+                        </DockPanel>
+                        <DockPanel DockPanel.Dock="Top">
+                            <TextBlock Text="{Binding ComparedPlan}" FontWeight="SemiBold" Margin="12,2"/>
                         </DockPanel>
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <StackPanel>

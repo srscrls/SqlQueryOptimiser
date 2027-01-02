@@ -37,12 +37,20 @@ public sealed class MainViewModel : INotifyPropertyChanged
         CancelCommand = new(() => { Cancel(); return Task.CompletedTask; }, () => !IsIdle);
         CompareCommand = new(() => RunAsync(CompareAsync), () => IsIdle && comparisonService != null &&
             Database != null && estimates != null && !string.IsNullOrWhiteSpace(OptimisedSql.Sql));
+        CompareMaterialisedCommand = new(() => RunAsync(CompareMaterialisedAsync), () => IsIdle &&
+            comparisonService is IMaterialisationComparison && Database != null && QueryBlocks.Materialisation != null);
     }
 
     public AsyncCommand ConnectCommand { get; }
     public AsyncCommand AnalyseCommand { get; }
     public AsyncCommand CancelCommand { get; }
     public AsyncCommand CompareCommand { get; }
+    public AsyncCommand CompareMaterialisedCommand { get; }
+    public string ComparedPlan
+    {
+        get;
+        private set { field = value; Changed(); }
+    } = "";
     public ComparisonResults? Comparison
     {
         get;
@@ -253,10 +261,26 @@ public sealed class MainViewModel : INotifyPropertyChanged
             $"{result.Dependencies.Count} table references   ·   {result.Dependencies.Sum(d => d.Columns.Count)} required columns   ·   {report.Diagnostics.Count} diagnostics";
     }
 
+    private async Task CompareMaterialisedAsync(CancellationToken token)
+    {
+        var plan = QueryBlocks.Materialisation!;
+        Comparison = null;
+        Diagnostics = "";
+        ComparedPlan = "Original vs materialised";
+        Status = "Running original SQL and temporary-table plan…";
+        var result = await ((IMaterialisationComparison)comparisonService!).CompareMaterialisedAsync(
+            QueryConnection, Database!, Query, plan, token);
+        token.ThrowIfCancellationRequested();
+        if (plan != QueryBlocks.Materialisation) return;
+        Comparison = new(result, new Dictionary<string, double>());
+        Status = "Materialised comparison complete.";
+    }
+
     private async Task CompareAsync(CancellationToken token)
     {
         Comparison = null;
         Diagnostics = "";
+        ComparedPlan = "Original vs optimised";
         Status = "Running original and optimised SQL…";
         var snapshot = estimates!;
         var result = await comparisonService!.CompareAsync(QueryConnection, Database!, Query, OptimisedSql.Sql, token);
@@ -280,6 +304,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private void Reset(string status)
     {
         estimates = null;
+        ComparedPlan = "";
         Comparison = null;
         Status = status;
         Diagnostics = "";
@@ -314,6 +339,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         ConnectCommand.Refresh();
         AnalyseCommand.Refresh();
         CompareCommand.Refresh();
+        CompareMaterialisedCommand.Refresh();
         CancelCommand.Refresh();
     }
 

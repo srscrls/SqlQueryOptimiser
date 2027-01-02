@@ -1,0 +1,276 @@
+using Microsoft.SqlServer.TransactSql.ScriptDom;
+using SqlQueryOptimiser.Core.Analysis;
+
+namespace SqlQueryOptimiser.Infrastructure;
+
+public sealed class SqlMaterialisationPlanner(StringComparer? identifierComparer = null) : IMaterialisationPlanner
+{
+    // Comparison only accepts instances generated here, never user-supplied batches.
+    internal sealed class Generated(string original, string sql, IReadOnlyList<TempTableStep> steps) : IMaterialisationPlan
+    {
+        public string Original { get; } = original;
+        public string Sql { get; } = sql;
+        public IReadOnlyList<TempTableStep> Steps { get; } = steps;
+    }
+
+    internal static string Quote(string name) => "[" + name.Replace("]", "]]") + "]";
+
+    public BlockReport Plan(ExpandedQuery query, BlockReport report)
+    {
+        var comparer = identifierComparer ?? StringComparer.OrdinalIgnoreCase;
+        var sql = query.BindingSql ?? query.Original.Sql;
+        using var input = new StringReader(sql);
+        if (new TSql170Parser(true).Parse(input, out var errors) is not TSqlScript
+            { Batches: [{ Statements: [SelectStatement { Into: null, OptimizerHints.Count: 0 } select] }] }
+            || errors.Count != 0 || select.WithCtesAndXmlNamespaces?.XmlNamespaces != null ||
+            query.References.Any(r => !query.ResolvedObjects.TryGetValue(r.Id, out var obj) || obj.Kind != ObjectKind.Table))
+            return Skip("Requires a single SELECT with resolved base tables and no query hints.");
+
+        var nodes = new Nodes();
+        select.Accept(nodes);
+        if (nodes.Unsafe || sql.Contains("#sqo_", StringComparison.OrdinalIgnoreCase))
+            return Skip("A volatile expression, row limit, hint or unsupported source prevents staging.");
+        var sources = ReferenceVisitor.Collect(select, comparer).Zip(query.References)
+            .ToDictionary(pair => pair.First.Node, pair => query.ResolvedObjects[pair.Second.Id]);
+        var edits = new List<Edit>();
+        var steps = new List<TempTableStep>();
+        var commands = new List<string>();
+        var ctes = report.Blocks.Where(b => b.Kind == BlockKind.Cte).ToArray();
+        var root = report.Blocks[0];
+        var targets = report.Blocks.Where(b => b.Kind is not (BlockKind.Main or BlockKind.Branch)).ToArray();
+        if (targets.Length == 0) return Skip("Set branches alone do not require staging.");
+        // CTEs are declared in dependency order. Stage nested inputs before their consumers.
+        foreach (var cte in ctes)
+        {
+            var failure = Stage(cte);
+            if (failure != null) return Skip(failure);
+        }
+        var problem = Stage(root);
+        if (problem != null) return Skip(problem);
+        var final = Render(root);
+        commands.Add(final + ";");
+        commands.AddRange(steps.AsEnumerable().Reverse().Select(s => $"DROP TABLE {Quote(s.Table)};"));
+        var batch = string.Join(Environment.NewLine + Environment.NewLine, commands);
+        if (!Valid(batch, steps)) return Skip("The generated batch could not be verified.");
+        return report with
+        {
+            Materialisation = new Generated(query.Original.Sql, batch, steps),
+            MaterialisationMessage = "Optional plan. Compare includes loading, index builds and cleanup. Pages estimate stored data only."
+        };
+
+        BlockReport Skip(string reason) => report with { MaterialisationMessage = reason };
+
+        string Render(QueryBlock block)
+        {
+            var start = block.StartOffset;
+            var end = start + block.Sql.Length;
+            var output = block.Sql;
+            var boundary = end;
+            // Containing replacements already incorporate their descendants.
+            foreach (var edit in edits.Where(e => e.Start >= start && e.End <= end)
+                .OrderByDescending(e => e.End).ThenBy(e => e.Start))
+            {
+                if (edit.End > boundary) continue;
+                output = output.Remove(edit.Start - start, edit.End - edit.Start).Insert(edit.Start - start, edit.Text);
+                boundary = edit.Start;
+            }
+            return output;
+        }
+
+        string? Stage(QueryBlock block)
+        {
+            foreach (var child in report.Blocks.Where(b => b.ParentId == block.Id && b.Kind != BlockKind.Cte))
+            {
+                var failure = Stage(child);
+                if (failure != null) return failure;
+            }
+            if (block.Kind is BlockKind.Main or BlockKind.Branch) return null;
+            if (block.Correlated && block.Kind != BlockKind.Apply)
+                return $"Block {block.Id} depends on an outer row and cannot be evaluated once.";
+            if (block.Columns.Count == 0 || block.Columns.Count > 1024 ||
+                block.Inputs.Any(i => i.BlockId == null && i.Rows == null && i.Source == i.Alias &&
+                    ctes.Any(c => comparer.Equals(i.Source, c.Name))))
+                return $"Block {block.Id} has incomplete or recursive output metadata.";
+
+            var temp = "#sqo_" + block.Id;
+            var name = Quote(temp);
+            var body = Render(block);
+            var inputBlock = block;
+            var keys = new List<string>();
+            var reason = "No eligible lookup key";
+            var consumers = new List<(string Alias, int Offset)>();
+            var derived = nodes.Derived.FirstOrDefault(d => d.QueryExpression.StartOffset == block.StartOffset);
+            if (block.Kind == BlockKind.Cte)
+            {
+                var definition = select.WithCtesAndXmlNamespaces!.CommonTableExpressions
+                    .First(c => c.QueryExpression.StartOffset == block.StartOffset);
+                var uses = nodes.Named.Where(n => !sources.ContainsKey(n) &&
+                    comparer.Equals(n.SchemaObject.BaseIdentifier.Value, block.Name)).ToArray();
+                if (uses.Length == 0 || uses.Any(n => n.StartOffset < End(definition)))
+                    return $"CTE {block.Name} is recursive or unused.";
+                foreach (var use in uses)
+                {
+                    var alias = use.Alias?.Value ?? block.Name;
+                    edits.Add(new(use.StartOffset, End(use), $"{name} AS {Quote(alias)}"));
+                    consumers.Add((alias, use.StartOffset));
+                }
+            }
+            else if (derived != null)
+            {
+                var alias = derived.Alias.Value;
+                var replacement = $"{name} AS {Quote(alias)}";
+                consumers.Add((alias, derived.StartOffset));
+                if (block.Kind == BlockKind.Apply)
+                {
+                    var join = nodes.Applies.FirstOrDefault(j => j.SecondTableReference == derived);
+                    var parent = report.Blocks.First(b => b.Id == block.ParentId);
+                    if (join == null || parent != root || targets.Length != 1 ||
+                        derived.QueryExpression is not QuerySpecification { FromClause.TableReferences: [var local] } ||
+                        !sources.TryGetValue(local, out var metadata) ||
+                        ApplyJoin.Read(join, block, parent, metadata, comparer, nodes.HasStar) is not { } apply)
+                        return "APPLY requires a simple projection and direct equality correlations without row limits.";
+                    body = apply.Body;
+                    inputBlock = apply.Input;
+                    keys.AddRange(apply.Keys);
+                    reason = "APPLY equality join";
+                    var start = End(join.FirstTableReference);
+                    var end = End(join);
+                    var suffix = $" AS {Quote(alias)} ON {apply.On}";
+                    edits.Add(new(start, end, $" INNER JOIN {name}{suffix}"));
+                    var direct = root.Sql[..(start - root.StartOffset)] + $" INNER JOIN ({body}){suffix}" +
+                        root.Sql[(end - root.StartOffset)..];
+                    report = report with { RewrittenSql = direct,
+                        Transformations = ["Converted CROSS APPLY equality predicates to an INNER JOIN."] };
+                }
+                else edits.Add(new(derived.StartOffset, End(derived), replacement));
+            }
+            else if (block.Kind is BlockKind.Scalar or BlockKind.Exists or BlockKind.In)
+            {
+                if (block.Kind != BlockKind.Exists && block.Columns.Count != 1)
+                    return "A scalar or IN subquery must return one column.";
+                var projection = block.Kind == BlockKind.Exists ? "1" : Quote(block.Columns[0].Name);
+                edits.Add(new(block.StartOffset, block.StartOffset + block.Sql.Length, $"SELECT {projection} FROM {name}"));
+                if (block.Kind == BlockKind.In)
+                {
+                    keys.Add(block.Columns[0].Name);
+                    reason = "IN membership";
+                }
+            }
+            else return "Unrecognised block source.";
+
+            var labels = inputBlock.Columns.Select(c => c.Name).ToArray();
+            if (labels.Length > 1024 || labels.Any(n => string.IsNullOrEmpty(n) || n.Length > 128) ||
+                labels.Distinct(comparer).Count() != labels.Length)
+                return $"Block {block.Id} requires distinct output names.";
+            var names = string.Join(", ", labels.Select(Quote));
+            var stagingAlias = "stage";
+            var filter = "";
+            if (consumers is [(var onlyAlias, var offsetOfUse)] && select.QueryExpression is QuerySpecification
+                { FromClause.TableReferences: [TableReferenceWithAlias one], WhereClause: { } where } &&
+                one.StartOffset == offsetOfUse && CanCopy(where.SearchCondition, onlyAlias, labels, comparer))
+            {
+                // A single consumer sees precisely the same named output. Keep the final predicate
+                // and filter the load as well, so rejected rows never need to be written to tempdb.
+                stagingAlias = onlyAlias;
+                filter = "\n" + sql.Substring(where.StartOffset, where.FragmentLength);
+                inputBlock = inputBlock with { OutputRows = root.FilteredRows };
+                reason = "Filtered during load";
+            }
+            commands.Add($"SELECT * INTO {name}\nFROM (\n{body}\n) AS {Quote(stagingAlias)} ({names}){filter};");
+
+            foreach (var (alias, offset) in consumers.Where(_ => filter.Length == 0))
+            {
+                var owner = nodes.Specs.Where(s => s.StartOffset <= offset && offset < End(s))
+                    .MinBy(s => s.FragmentLength);
+                if (owner == null) continue;
+                var usage = new TempIndexUsage(alias, comparer, owner.FromClause?.TableReferences is [TableReferenceWithAlias]);
+                owner.Accept(usage);
+                if (usage.Equalities.Count + usage.Ranges.Count == 0) continue;
+                if (keys.Count == 0) reason = "Consumer join or filter";
+                keys.AddRange(usage.Equalities);
+                keys.AddRange(usage.Ranges.Take(1));
+                break;
+            }
+            if (keys.Count == 0 && block.References > 1 && block.UniqueKey.Count > 0)
+            {
+                keys.AddRange(block.UniqueKey);
+                reason = "Reused output key";
+            }
+            var index = TempIndexUsage.Eligible(inputBlock.Columns, keys, comparer);
+            if (index.Count > 0)
+                commands.Add($"CREATE CLUSTERED INDEX [CX_sqo_{block.Id}] ON {name} ({string.Join(", ", index.Select(Quote))});");
+            else if (keys.Count > 0) reason = "Key type or maximum width unsuitable for clustering";
+            steps.Add(new(temp, block.Name, block.References, inputBlock.OutputRows, inputBlock.Pages,
+                index.Count == 0 ? "Heap" : string.Join(", ", index), reason));
+            return null;
+        }
+    }
+
+    private static bool CanCopy(BooleanExpression condition, string alias, string[] names, StringComparer comparer)
+    {
+        foreach (var term in AccessConditions.Terms(condition))
+        {
+            if (term is not BooleanComparisonExpression
+                { FirstExpression: ColumnReferenceExpression { MultiPartIdentifier.Identifiers: var parts },
+                  SecondExpression: Literal or VariableReference } || parts.Count is not (1 or 2) ||
+                parts.Count == 2 && !comparer.Equals(parts[0].Value, alias) ||
+                !names.Contains(parts.Last().Value, comparer)) return false;
+        }
+        return true;
+    }
+
+    private static int End(TSqlFragment node) => node.StartOffset + node.FragmentLength;
+    private sealed record Edit(int Start, int End, string Text);
+
+    private static bool Valid(string sql, List<TempTableStep> steps)
+    {
+        using var input = new StringReader(sql);
+        if (new TSql170Parser(true).Parse(input, out var errors) is not TSqlScript { Batches: [var batch] } ||
+            errors.Count != 0) return false;
+        var statements = new Queue<TSqlStatement>(batch.Statements);
+        foreach (var step in steps)
+        {
+            if (!statements.TryDequeue(out var create) || create is not SelectStatement
+                { Into.Identifiers: [var target] } || target.Value != step.Table) return false;
+            if (statements.TryPeek(out var next) && next is CreateIndexStatement index)
+            {
+                if (index.OnName.Identifiers.Count != 1 || index.OnName.BaseIdentifier.Value != step.Table) return false;
+                statements.Dequeue();
+            }
+        }
+        if (!statements.TryDequeue(out var result) || result is not SelectStatement { Into: null }) return false;
+        foreach (var step in steps.AsEnumerable().Reverse())
+            if (!statements.TryDequeue(out var drop) || drop is not DropTableStatement
+                { Objects: [{ Identifiers: [var target] }] } || target.Value != step.Table) return false;
+        return statements.Count == 0;
+    }
+
+    private sealed class Nodes : TSqlFragmentVisitor
+    {
+        public List<QueryDerivedTable> Derived { get; } = [];
+        public List<NamedTableReference> Named { get; } = [];
+        public List<UnqualifiedJoin> Applies { get; } = [];
+        public List<QuerySpecification> Specs { get; } = [];
+        public bool HasStar { get; private set; }
+        public bool Unsafe { get; private set; }
+        public override void Visit(QueryDerivedTable node) => Derived.Add(node);
+        public override void Visit(NamedTableReference node)
+        {
+            Named.Add(node);
+            Unsafe |= node.TableHints.Count != 0 || node.TableSampleClause != null || node.TemporalClause != null;
+        }
+        public override void Visit(UnqualifiedJoin node) => Applies.Add(node);
+        public override void Visit(SelectStarExpression node) => HasStar = true;
+        public override void Visit(QuerySpecification node)
+        {
+            Specs.Add(node);
+            Unsafe |= node.TopRowFilter != null || node.OffsetClause != null || node.ForClause != null;
+        }
+        public override void Visit(FunctionCall node) => Unsafe |= node.OverClause != null || node.CallTarget != null ||
+            node.FunctionName.Value.ToUpperInvariant() is not ("SUM" or "MIN" or "MAX" or "COUNT" or "COUNT_BIG" or "AVG");
+        public override void Visit(NextValueForExpression node) => Unsafe = true;
+        public override void Visit(GlobalVariableExpression node) => Unsafe = true;
+        public override void Visit(SelectSetVariable node) => Unsafe = true;
+        public override void Visit(SchemaObjectFunctionTableReference node) => Unsafe = true;
+    }
+}

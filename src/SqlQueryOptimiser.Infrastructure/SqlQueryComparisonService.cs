@@ -6,15 +6,32 @@ using SqlQueryOptimiser.Core.Analysis;
 
 namespace SqlQueryOptimiser.Infrastructure;
 
-public sealed class SqlQueryComparisonService : IQueryComparisonService
+public sealed class SqlQueryComparisonService : IQueryComparisonService, IMaterialisationComparison
 {
-    public async Task<QueryComparison> CompareAsync(ServerConnection server, string database,
+    public Task<QueryComparison> CompareAsync(ServerConnection server, string database,
         string original, string optimised, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var inputs = QueryInputs.Read(original, server.Parameters);
         Validate(inputs.Sql);
         Validate(optimised);
+        return RunAsync(server, database, inputs, optimised, token);
+    }
+
+    public Task<QueryComparison> CompareMaterialisedAsync(ServerConnection server, string database, string original,
+        IMaterialisationPlan plan, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var inputs = QueryInputs.Read(original, server.Parameters);
+        Validate(inputs.Sql);
+        if (plan is not SqlMaterialisationPlanner.Generated generated || generated.Original != inputs.Sql)
+            throw new InvalidOperationException("Analyse this SELECT again to generate a matching temporary-table plan.");
+        return RunAsync(server, database, inputs, generated.Sql, token);
+    }
+
+    private static async Task<QueryComparison> RunAsync(ServerConnection server, string database, QueryInputs inputs,
+        string optimised, CancellationToken token)
+    {
         await using var connection = (SqlConnection)await SqlDatabaseBrowser.Factory(server, database, pooling: false)
             .OpenAsync(token).ConfigureAwait(false);
         using var setup = connection.CreateCommand();

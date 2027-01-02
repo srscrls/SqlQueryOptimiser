@@ -3,7 +3,8 @@ using SqlQueryOptimiser.Core.Analysis;
 
 namespace SqlQueryOptimiser.Infrastructure;
 
-public sealed class ScriptDomQueryBlockAnalyser(StringComparer? identifierComparer = null) : IQueryBlockAnalyser
+public sealed class ScriptDomQueryBlockAnalyser(StringComparer? identifierComparer = null,
+    IMaterialisationPlanner? planner = null) : IQueryBlockAnalyser
 {
     public ExpandedQuery Analyse(ExpandedQuery query)
     {
@@ -19,6 +20,8 @@ public sealed class ScriptDomQueryBlockAnalyser(StringComparer? identifierCompar
         var mapping = sites.Zip(refs).ToDictionary(x => x.First.Node, x => x.Second);
         var blocks = new Reader(query, sql, mapping, comparer).Read(select);
         var report = new BlockReport(blocks, null, [], blocks.Count > 1);
+        if (blocks.Count > 1)
+            report = (planner ?? new SqlMaterialisationPlanner(comparer)).Plan(query, report);
         if (blocks.Count == 2 && refs.Length == query.References.Count &&
             refs.All(r => query.ResolvedObjects.GetValueOrDefault(r.Id)?.Kind == ObjectKind.Table))
             return BlockRewriter.TryRewrite(query, select, mapping, report, comparer);
@@ -185,7 +188,7 @@ public sealed class ScriptDomQueryBlockAnalyser(StringComparer? identifierCompar
             if (scope.Notes.Count == 0) scope.Notes.Add("Projected input cardinality.");
             var block = new QueryBlock(number, parent, kind, name, Text(expression),
                 scope.Sources.Select(s => s.Input).ToArray(), columns, key, scope.Outer.ToArray(), 1,
-                input, filtered, rows, string.Join(" ", scope.Notes));
+                input, filtered, rows, string.Join(" ", scope.Notes)) { StartOffset = expression.StartOffset };
             blocks.Add(block);
             return block;
         }
@@ -267,7 +270,8 @@ public sealed class ScriptDomQueryBlockAnalyser(StringComparer? identifierCompar
                 var bytes = c.VariableLength && c.AverageBytes.HasValue ? (int)Math.Ceiling(c.AverageBytes.Value)
                     : IndexSizeEstimator.MaxBytes(c);
                 return new BlockColumn(c.Name, c.SqlType, bytes > 0 || c.AverageBytes == 0 ? bytes : null, c.IsNullable,
-                    [string.Join(".", new[] { table.Name.Schema, table.Name.Name, c.Name }.Where(n => n != null))], distinct);
+                    [string.Join(".", new[] { table.Name.Schema, table.Name.Name, c.Name }.Where(n => n != null))], distinct)
+                    { MaxBytes = c.MaxBytes };
             }).ToArray();
             return new(new(alias, table.Name.Name, null, rows), columns, key, reference, table);
         }
