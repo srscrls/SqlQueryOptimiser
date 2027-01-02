@@ -30,8 +30,9 @@ public sealed record CostRow(IndexCost Cost, bool IsBranch = false)
 public sealed record PlanRow(JoinStep? Step, IndexCost? Branch = null)
 {
     public StatisticsContext? Statistics { get; init; }
+    public string? DisplayTable => Step?.Scope is string scope ? $"    {scope} › {Step.Table}" : Step?.Table;
     public double? RowsRead => Branch?.RowsRead ?? Step?.RowsRead;
-    public bool IsGroup => Step?.Branches.Count > 0;
+    public bool IsGroup => Step?.IsAggregate == true || Step?.Branches.Count > 0;
     public bool IsBranch => Branch != null;
     public string? DisplayIndex => IsGroup ? $"{Step!.Branches.Count} indexes"
         : IsBranch ? $"    ↳  {Branch!.Index}" : Step?.Index;
@@ -113,6 +114,10 @@ public sealed class FilterCostsViewModel : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new(nameof(Paths)));
     }
 
+    public string PlanNotes => Plan.AggregateSql == null
+        ? "Indented seeks are inputs to the intersection or union above. Step totals already include their page reads. Equal page costs favour smaller peak hash builds, then less row work. Peak is the largest individual hash estimate, excluding concurrent grants and spills."
+        : "Indented tables belong to the indicated query block. GROUP BY compares filtered input reads with a full input scan. Its step adds zero reads because the input steps already include them. Matching groups assume a uniform distribution of the remaining key.";
+
     public void Load(DependencyReport? report)
     {
         var costs = new Dictionary<ReferenceId, FilterEstimate>();
@@ -120,9 +125,12 @@ public sealed class FilterCostsViewModel : INotifyPropertyChanged
         Plan = report?.Analysis == null ? new("Analyse a query to compare join orders.", [])
             : costs.Count == 0 ? new("No complete table estimates available.", [])
             : JoinPlanner.Plan(report.Analysis, costs);
-        PlanRows = Plan.Steps.SelectMany(s => PlanRow.ForStep(s, report!.Analysis!, costs[s.Reference])).ToArray();
+        PlanRows = Plan.Steps.SelectMany(s => Plan.AggregateSql != null
+            ? new[] { new PlanRow(s) }
+            : PlanRow.ForStep(s, report!.Analysis!, costs[s.Reference])).ToArray();
         PropertyChanged?.Invoke(this, new(nameof(PlanRows)));
         PropertyChanged?.Invoke(this, new(nameof(Plan)));
+        PropertyChanged?.Invoke(this, new(nameof(PlanNotes)));
         PropertyChanged?.Invoke(this, new(nameof(Tables)));
         Selected = Tables.FirstOrDefault();
     }

@@ -30,6 +30,7 @@ public sealed record QueryBlock(int Id, int? ParentId, BlockKind Kind, string Na
 public sealed record BlockReport(IReadOnlyList<QueryBlock> Blocks, string? RewrittenSql,
     IReadOnlyList<string> Transformations, bool HasBoundaries)
 {
+    public JoinPlan? AggregatePlan { get; init; }
     public CombinationSearch Search { get; init; } = CombinationSearch.Empty;
     public IMaterialisationPlan? Materialisation { get; init; }
     public string MaterialisationMessage { get; init; } = "No intermediate query block to materialise.";

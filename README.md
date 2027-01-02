@@ -209,6 +209,14 @@ Approx. rows and Used size sum SQL Server partition statistics by index before j
 
 Used size measures used pages at 8 KiB per page, including index structure, large objects and row overflow. Clustered indexes include table data. It excludes unused reserved space. If permission to read sys.dm_db_partition_stats is denied, the catalog retries with sys.partitions for counts. A dash marks an unavailable value, distinct from zero.
 
+## Grouped derived tables in the join plan
+
+For a unique integer key filtered by a literal equality, the planner can follow an inner join into a derived table grouped by that key and one additional column. It compares pushing the equality into the aggregate and probing it with loops against reading the full aggregate for a hash join. It also costs subsequent dimension joins on the remaining grouping column. The generated SQL preserves grouping and joins that can change multiplicity.
+
+The search reorders connected inner equijoins within each supported scope (up to 12 inputs per inner prefix). A simple expanded view can supply the driver key. Its trailing left joins retain their order. Scope labels distinguish repeated tables. Missing statistics and unsupported shapes fall back to the existing query-block analysis.
+
+For R input rows and D distinct values of the remaining key, expected groups are D × (1 − (1 − 1/D)^R), bounded by R and D. This assumes independent uniform draws. Local skew, correlations and residual predicates can substantially change the result. The GROUP BY row shows competing block reads. Its incremental page cost is zero because its inputs are already counted. This models an inline result without temp-table writes, spills, memory or CPU charges. SQL Server may transform the generated query further.
+
 ## Relationships
 
 After analysis, open **Relationships** to review foreign keys on simple inner equijoins and potential unique keys on left joins. The analysis uses visible metadata for local base tables in the query and reduced view definitions. It skips security-filtered tables and ambiguous foreign key directions. Only simple integer equality filters on the right input are used in filtered index proposals.

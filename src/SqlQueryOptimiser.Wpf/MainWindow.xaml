@@ -647,11 +647,11 @@
                     <DockPanel DataContext="{Binding FilterCosts}" Background="White">
                         <TextBlock DockPanel.Dock="Top" Margin="12,10" Text="{Binding Plan.Summary}" FontWeight="SemiBold" TextWrapping="Wrap"/>
                         <TextBlock DockPanel.Dock="Bottom" Margin="12,8" Foreground="#346275" TextWrapping="Wrap"
-                                   Text="Indented seeks are inputs to the intersection or union above. Step totals already include their page reads. Equal page costs favour smaller peak hash builds, then less row work. Peak is the largest individual hash estimate, excluding concurrent grants and spills."/>
+                                   Text="{Binding PlanNotes}"/>
                         <DataGrid ItemsSource="{Binding PlanRows}" RowStyle="{StaticResource GroupedAccessRow}" CanUserSortColumns="False">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="Step" Binding="{Binding Step.Number, FallbackValue=''}" Width="Auto"/>
-                                <DataGridTextColumn Header="Table" Binding="{Binding Step.Table, FallbackValue=''}" Width="Auto"/>
+                                <DataGridTextColumn Header="Table" Binding="{Binding DisplayTable, FallbackValue=''}" Width="Auto"/>
                                 <DataGridTextColumn Header="Method" Binding="{Binding Step.Algorithm, FallbackValue=''}" Width="Auto"/>
                                 <DataGridTextColumn Header="Index" Binding="{Binding DisplayIndex}" Width="Auto"/>
                                 <DataGridTextColumn Header="Access" Binding="{Binding Access}" Width="Auto"/>

@@ -6,6 +6,8 @@ public sealed record JoinCalculation(double SourceRows, double TargetRows, doubl
 public sealed record JoinStep(int Number, ReferenceId Reference, string Table, string Algorithm, string Index, string Access,
     double OutputRows, double Pages, double? LoopPages = null, double? HashPages = null, string? Condition = null)
 {
+    public string? Scope { get; init; }
+    public bool IsAggregate { get; init; }
     public JoinCalculation? Calculation { get; init; }
     public IndexCost? Path { get; init; }
     public AccessCondition? ProbeCondition { get; init; }
@@ -18,6 +20,7 @@ public sealed record JoinStep(int Number, ReferenceId Reference, string Table, s
 
 public sealed record JoinPlan(string Summary, IReadOnlyList<JoinStep> Steps)
 {
+    public string? AggregateSql { get; init; }
     public double Pages => Steps.Sum(s => s.Pages);
     public double RowsRead => Steps.Sum(s => s.RowsRead);
     public double PeakHashKiB => Steps.Select(s => s.Build?.KiB ?? 0).DefaultIfEmpty().Max();
@@ -36,6 +39,7 @@ public static class JoinPlanner
 
     public static JoinPlan Plan(DependencyAnalysis analysis, IReadOnlyDictionary<ReferenceId, FilterEstimate> costs)
     {
+        if (analysis.Query.Blocks.AggregatePlan is { } aggregate) return aggregate;
         if (analysis.Query.Blocks.HasBoundaries)
             return new("Separate query scopes remain. See Query blocks for estimates and rewrite details.", []);
         var joins = analysis.Conditions.Where(c => c.Join != null).ToArray();

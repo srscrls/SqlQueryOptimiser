@@ -10,6 +10,8 @@ public sealed class OptimisedSqlGenerator : IOptimisedSqlGenerator
 
     public SqlPreview Generate(ExpandedQuery query, JoinPlan plan)
     {
+        if (plan.AggregateSql != null && ReferenceEquals(plan, query.Blocks.AggregatePlan))
+            return new(plan.AggregateSql, plan.Summary);
         if (plan.Steps.Count == 0) return query.Blocks.RewrittenSql is { } rewrite
             ? new(rewrite, string.Join(" ", query.Blocks.Transformations)) : Skip(plan.Summary);
         var parser = new TSql170Parser(true);
@@ -100,6 +102,12 @@ public sealed class OptimisedSqlGenerator : IOptimisedSqlGenerator
             or OptimizerHintKind.HashJoin or OptimizerHintKind.MergeJoin or OptimizerHintKind.ForceOrder).ToArray())
             select.OptimizerHints.Remove(hint);
         select.OptimizerHints.Add(new OptimizerHint { HintKind = OptimizerHintKind.ForceOrder });
+        return Format(select);
+    }
+
+    internal static SqlPreview Format(SelectStatement select)
+    {
+        var parser = new TSql170Parser(true);
         var options = new SqlScriptGeneratorOptions
         {
             NewLineBeforeJoinClause = true,
