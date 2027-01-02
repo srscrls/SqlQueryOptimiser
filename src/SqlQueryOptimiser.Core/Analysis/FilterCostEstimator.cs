@@ -29,7 +29,7 @@ public sealed class FilterCostEstimator(IIndexAnalyser analyser)
     public FilterEstimate Estimate(ObjectMetadata table, ObjectDependency dependency,
         IReadOnlyList<ColumnPredicate> filters, IReadOnlySet<string>? orColumns = null, long? orRows = null)
     {
-        var indexes = table.Indexes.Where(i => !i.IsDisabled && i.FilterPredicate == null &&
+        var indexes = table.Indexes.Where(i => i.Eligible &&
             i.TypeDescription is "CLUSTERED" or "NONCLUSTERED" && i.OrderedKeys.Count > 0).ToArray();
         var clustered = indexes.FirstOrDefault(i => i.TypeDescription == "CLUSTERED");
         var count = table.ApproximateTableRows ?? clustered?.ApproximateRows ??
@@ -42,7 +42,10 @@ public sealed class FilterCostEstimator(IIndexAnalyser analyser)
             if (g.Value.Any(f => f.Kind is PredicateKind.Unknown or PredicateKind.NonSargable or PredicateKind.Join))
                 return null;
             if (g.Value.Length > 1 && g.Value.Any(f => f.Kind != PredicateKind.Range)) return null;
-            return indexes.Where(i => i.OrderedKeys[0].Column == g.Key)
+            var exact = indexes.FirstOrDefault(i => !i.FilterRowsUnknown && i.MatchedFilter is [{ Operator: "=" } term] &&
+                term.Column == g.Key && g.Value is [{ Kind: PredicateKind.Equality }] && i.ApproximateRows != null);
+            if (exact != null) return exact.ApproximateRows;
+            return indexes.Where(i => i.FilterPredicate == null && i.OrderedKeys[0].Column == g.Key)
                 .Select(i => analyser.Assess(i, [], g.Value, true))
                 .OrderByDescending(a => a.UniquePoint).FirstOrDefault(a => a.EstimatedRows != null)?.EstimatedRows;
         });
@@ -59,6 +62,10 @@ public sealed class FilterCostEstimator(IIndexAnalyser analyser)
             if (indexes.Any(i => i.IsUnique && i.OrderedKeys.All(k => keys.Contains(k.Column) &&
                 groups[k.Column] is [{ Kind: PredicateKind.Equality }]))) return 1;
             if (keys.Count == 1 && combined == null) return estimates[keys.Single()];
+            if (combined == null && indexes.FirstOrDefault(i => !i.FilterRowsUnknown && i.ApproximateRows != null &&
+                i.MatchedFilter.Count == keys.Count && i.MatchedFilter.All(f => f.Operator == "=" &&
+                    keys.Contains(f.Column) && groups[f.Column] is [{ Kind: PredicateKind.Equality }])) is { } exact)
+                return exact.ApproximateRows;
             if (count is not > 0) return null;
             decimal result = combined ?? count.Value;
             foreach (var key in keys)
@@ -78,21 +85,32 @@ public sealed class FilterCostEstimator(IIndexAnalyser analyser)
         {
             var missing = CoveringIndexes.Missing(table, index, dependency.Columns, StringComparer.Ordinal);
             var lookup = missing.Length > 0;
-            var lookupRows = lookup ? Rows(groups.Keys.Except(missing)) : 0;
-            paths.Add(new(index.Name, false, lookup, heap, count, lookupRows, index.LeafPages, LookupPages(lookupRows)));
+            var population = index.FilterPredicate == null ? count : index.ApproximateRows;
+            long? Limit(long? value) => index.FilterPredicate == null || population == null ? value :
+                Math.Min(value ?? population.Value, population.Value);
+            var lookupRows = lookup ? Limit(Rows(groups.Keys.Except(missing))) : 0;
+            paths.Add(new(index.Name, false, lookup, heap, population, lookupRows, index.LeafPages, LookupPages(lookupRows)));
 
             var seek = analyser.Assess(index, [], filters, true);
             if (seek.Potential != SeekPotential.Yes) continue;
             var prefix = seek.KeyPotential.Where(k => k.Value == SeekPotential.Yes).Select(k => k.Key).ToArray();
             var read = prefix.Length == 1 && seek.PointRows != null ? seek.EstimatedRows : Rows(prefix);
+            if (index.FilterPredicate != null)
+            {
+                var withinSubset = prefix.All(k => index.MatchedFilter.Any(f => f.Column == k));
+                read = seek.EstimatedRows ?? (withinSubset ? Limit(read) :
+                    read != null && count > 0 && population != null
+                        ? (long)Math.Ceiling(read.Value * (decimal)population.Value / count.Value) : null);
+            }
+            if (lookup && read != null && index.FilterPredicate != null) lookupRows = Math.Min(lookupRows ?? read.Value, read.Value);
             if (lookup && seek.PointRows != null && groups.Count == 1)
                 lookupRows = read;
             var probes = seek.ProbeCount;
             long? pages = null;
-            if (index.Depth is > 0 && index.LeafPages is > 0 && count is > 0 && read != null &&
+            if (index.Depth is > 0 && index.LeafPages is > 0 && population is > 0 && read != null &&
                 (probes == 1 || seek.PointRows != null))
             {
-                var leaves = LookupCost.RangePages(Math.Clamp(read.Value, 1, count.Value), count.Value, index.LeafPages.Value, seek.PointRows);
+                var leaves = LookupCost.RangePages(Math.Clamp(read.Value, 1, population.Value), population.Value, index.LeafPages.Value, seek.PointRows);
                 pages = leaves + (long)probes * (index.Depth.Value - 1);
             }
             var path = new IndexCost(index.Name, true, lookup, heap, read, lookupRows, pages, LookupPages(lookupRows))

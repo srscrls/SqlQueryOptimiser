@@ -41,8 +41,8 @@ public sealed class IndexAnalyser : IIndexAnalyser
         if (!complete) return new(SeekPotential.Unknown, "Column binding or expansion is incomplete.");
         if (index.TypeDescription is not ("CLUSTERED" or "NONCLUSTERED") || index.OrderedKeys.Count == 0)
             return new(SeekPotential.Unknown, "No supported rowstore key.");
-        if (index.FilterPredicate != null)
-            return new(SeekPotential.Unknown, "Query must imply the index filter.");
+        if (!index.Eligible)
+            return new(SeekPotential.Unknown, "Requires a matching literal predicate. Parameter values cannot prove an index filter.");
 
         var prefix = new List<string>();
         var keys = new Dictionary<string, SeekPotential>();

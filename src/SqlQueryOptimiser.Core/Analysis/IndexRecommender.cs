@@ -52,42 +52,64 @@ public sealed class IndexRecommender(IIndexSizeEstimator sizing, IndexCompressio
             if (joins.Length == 0 && search.Length == 0)
                 Offer(group.Concat(required.Where(CanKey).OrderBy(k => IndexSizeEstimator.MaxBytes(columns[k]))).Take(1), "Scan");
 
-            void Offer(IEnumerable<string> names, string purpose)
+            // The binding stage proves each conjunct for this occurrence. Parameters stay outside WHERE.
+            var literalConditions = conditions.Where(c => c.LiteralFilter is { } f &&
+                CanKey(f.Column) && !columns[f.Column].IsComputed && f.Operator != "<>").ToArray();
+            var filters = literalConditions.Select(c => c.LiteralFilter!).Distinct().ToArray();
+            if (filters.Length > 0)
             {
+                var remaining = equalities.Concat(joins).Concat(ranges.Take(1))
+                    .Except(filters.Select(f => f.Column)).ToArray();
+                var rows = new FilterCostEstimator(new IndexAnalyser()).Estimate(table, dependency,
+                    literalConditions.SelectMany(c => c.Predicates).ToArray()).OutputRows;
+                if (rows == null || rows > 0 && rows < table.ApproximateTableRows)
+                    Offer(remaining.Length == 0 ? [filters[0].Column] : remaining, "Filtered", filters, rows);
+            }
+
+            void Offer(IEnumerable<string> names, string purpose, LiteralFilter[]? terms = null, long? subset = null)
+            {
+                var constraints = terms ?? [];
+                var filterSql = terms == null ? null : string.Join(" AND ", terms.Select(f => f.Sql));
                 var keys = names.Distinct().ToArray();
                 if (keys.Length is 0 or > 32 || keys.Sum(k => IndexSizeEstimator.MaxBytes(columns[k])) > 1700) return;
-                var includes = required.Except(keys).Except(implicitKeys).ToArray();
+                var includes = required.Except(keys).Except(implicitKeys).Where(k =>
+                    !constraints.Any(f => f.Operator == "=" && f.Column == k) ||
+                    !dependency.Columns.Single(c => c.Name == k).Uses.SetEquals([ColumnUse.Filter])).ToArray();
                 if (includes.Length + keys.Length <= 1023 &&
                     !includes.Any(k => columns[k].SqlType is "text" or "ntext" or "image"))
                     Add(includes, purpose + " · covering");
-                if (includes.Length > 0 && purpose != "Scan") Add([], purpose + " · narrow");
+                if (terms == null && includes.Length > 0 && purpose != "Scan") Add([], purpose + " · narrow");
 
                 void Add(string[] included, string reason)
                 {
-                    var existing = table.Indexes.Where(i => !i.IsDisabled && i.FilterPredicate == null &&
+                    var existing = table.Indexes.Where(i => i.Eligible &&
                         i.TypeDescription is "CLUSTERED" or "NONCLUSTERED").ToArray();
                     var proposed = result.Where(r => r.Table == table.Name).Select(r => r.Index);
                     bool SameKeys(IndexMetadata i) => i.OrderedKeys.Select(k => k.Column).SequenceEqual(keys);
-                    if (existing.Concat(proposed).Any(i => i.TypeDescription == "NONCLUSTERED" && SameKeys(i) &&
+                    bool SameFilter(IndexMetadata i) => terms == null ? i.FilterPredicate == null :
+                        i.MatchedFilter.ToHashSet().SetEquals(constraints);
+                    if (existing.Concat(proposed).Any(i => SameFilter(i) && i.TypeDescription == "NONCLUSTERED" && SameKeys(i) &&
                         i.IncludedColumns.Except(implicitKeys).ToHashSet().SetEquals(included))) return;
 
-                    var name = "IX_Suggested_" + table.Name.Name + "_" + string.Join("_", keys);
+                    var name = "IX_Suggested_" + table.Name.Name + "_" + string.Join("_", keys) + (terms == null ? "" : "_Filtered");
                     name = name[..Math.Min(116, name.Length)];
                     var taken = table.Indexes.Concat(proposed).Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
                     var stem = name;
                     for (var n = 2; taken.Contains(name); n++) name = stem + "_" + n;
                     var related = existing.Where(i => i.OrderedKeys.FirstOrDefault()?.Column == keys[0]).ToArray();
-                    var stats = related.OrderByDescending(i => i.Histogram.Count).ThenByDescending(i => i.AverageRowsPerLeadingValue != null).FirstOrDefault();
+                    var stats = related.Where(i => i.FilterPredicate == null).OrderByDescending(i => i.Histogram.Count).ThenByDescending(i => i.AverageRowsPerLeadingValue != null).FirstOrDefault();
                     var index = new IndexMetadata(name, "NONCLUSTERED", false,
-                        keys.Select(k => new IndexKey(k)).ToArray(), included, null, false, table.ApproximateTableRows,
+                        keys.Select(k => new IndexKey(k)).ToArray(), included, filterSql, false, subset ?? table.ApproximateTableRows,
                         AverageRowsPerLeadingValue: stats?.AverageRowsPerLeadingValue)
                     {
+                        MatchedFilter = constraints,
+                        FilterRowsUnknown = terms != null && subset == null,
                         Compression = compression,
                         Histogram = stats?.Histogram ?? []
                     };
                     if (sizing.Estimate(table, index) is not { } size) return;
                     // A wider key with the same usable prefix may already provide a cheaper covering path.
-                    if (compression == IndexCompression.None && related.Any(i => i.OrderedKeys.Take(keys.Length).Select(k => k.Column).SequenceEqual(keys)
+                    if (compression == IndexCompression.None && related.Any(i => SameFilter(i) && i.OrderedKeys.Take(keys.Length).Select(k => k.Column).SequenceEqual(keys)
                         && i.LeafPages <= size.Leaves && i.Depth <= size.Depth &&
                         (included.Length == 0 || CoveringIndexes.Missing(table, i, dependency.Columns, StringComparer.Ordinal).Length == 0)))
                         return;

@@ -7,7 +7,7 @@ internal sealed record BoundColumn(ReferenceId Reference, string Name);
 
 /// <summary>Only direct comparisons on an unmodified column can supply key bounds.</summary>
 internal sealed class PredicateReader(Func<ColumnReferenceExpression, BoundColumn?> resolve,
-    Action<ReferenceId, ColumnPredicate> record)
+    Action<ReferenceId, ColumnPredicate> record, QueryParameters? parameters = null)
 {
     public void Read(BooleanExpression? expression)
     {
@@ -67,7 +67,7 @@ internal sealed class PredicateReader(Func<ColumnReferenceExpression, BoundColum
                 !IsValue(scalar) || (target != null && bound != target)) return false;
             target = bound;
             var value = Unwrap(scalar);
-            var literal = Bound(value, BoundKind.Equal)?.Literal;
+            var literal = Bound(value, BoundKind.Equal)?.EstimateValue;
             var identity = literal ?? string.Concat(value.ScriptTokenStream.Skip(value.FirstTokenIndex)
                 .Take(value.LastTokenIndex - value.FirstTokenIndex + 1).Select(t => t.Text));
             values.TryAdd((value.GetType().Name, identity), literal);
@@ -146,9 +146,13 @@ internal sealed class PredicateReader(Func<ColumnReferenceExpression, BoundColum
         _ => false
     };
 
-    private static SeekBound? Bound(ScalarExpression value, BoundKind kind) => Unwrap(value) switch
+    private SeekBound? Bound(ScalarExpression value, BoundKind kind) => Unwrap(value) switch
     {
-        VariableReference or GlobalVariableExpression => new(kind, null),
+        VariableReference parameter => new(kind, null)
+        {
+            ParameterName = parameter.Name, ParameterValue = parameters?.Estimate(parameter.Name)
+        },
+        GlobalVariableExpression => new(kind, null),
         IntegerLiteral or NumericLiteral or RealLiteral or StringLiteral => new(kind, ((Literal)Unwrap(value)).Value),
         UnaryExpression { UnaryExpressionType: UnaryExpressionType.Negative or UnaryExpressionType.Positive } unary
             when Unwrap(unary.Expression) is Literal number =>
@@ -161,7 +165,8 @@ internal sealed class PredicateReader(Func<ColumnReferenceExpression, BoundColum
         if (Unwrap(expression) is not ColumnReferenceExpression column)
             Transformed(Unwrap(expression));
         else if (resolve(column) is { } target)
-            record(target.Reference, new(target.Name, kind, detail, bound));
+            record(target.Reference, new(target.Name, kind, bound?.ParameterName is string name
+                ? $"{detail} · parameter {name} ({(bound.ParameterValue == null ? "unknown" : "supplied")})" : detail, bound));
     }
 
     private void Transformed(ScalarExpression expression)

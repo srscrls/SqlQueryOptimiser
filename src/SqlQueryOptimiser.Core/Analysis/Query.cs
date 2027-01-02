@@ -26,6 +26,7 @@ public sealed record ExpandedQuery(
     IReadOnlyDictionary<ReferenceId, ObjectMetadata> ResolvedObjects,
     IReadOnlyList<Diagnostic> Diagnostics)
 {
+    public QueryParameters Parameters { get; init; } = QueryParameters.Empty;
     public string? BindingSql { get; init; }
 
     /// <summary>Base table occurrences, preserving aliases and paths for self-joins.</summary>
@@ -61,6 +62,7 @@ public enum JoinKind { Inner, Left, Right }
 public sealed record AccessCondition(string Sql, ReferenceId Target, IReadOnlyList<ColumnPredicate> Predicates,
     JoinKind? Join = null, ReferenceId? Source = null, IReadOnlyList<string>? SourceColumns = null)
 {
+    public LiteralFilter? LiteralFilter { get; init; }
     public IReadOnlyList<IReadOnlyList<ColumnPredicate>> Alternatives { get; init; } = [];
     public IReadOnlyDictionary<string, SeekAssessment> Seeks { get; init; } =
         new Dictionary<string, SeekAssessment>();

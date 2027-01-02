@@ -6,7 +6,7 @@ using SqlQueryOptimiser.Core.Analysis;
 namespace SqlQueryOptimiser.Infrastructure;
 
 /// <summary>Optional sampling with session-local temporary indexes. Only aggregates leave the server.</summary>
-internal sealed class SamplingObjectCatalog(IObjectCatalog catalog, IDbConnectionFactory connections) : IObjectCatalog, IIndexCompressionSampler
+internal sealed class SamplingObjectCatalog(IObjectCatalog catalog, IDbConnectionFactory connections) : IObjectCatalog, IIndexCompressionSampler, IFilteredIndexSampler
 {
     public async Task<ObjectMetadata?> FindAsync(ObjectName name, CancellationToken cancellationToken = default)
     {
@@ -45,6 +45,39 @@ internal sealed class SamplingObjectCatalog(IObjectCatalog catalog, IDbConnectio
             indexes[i] = index with { CompressionSample = await SqlCompressionSampler.ReadAsync(connection, table, index, cancellationToken) };
         }
         return table with { Indexes = indexes };
+    }
+
+    public async Task<long?> CountAsync(ObjectMetadata table, IReadOnlyList<LiteralFilter> terms, CancellationToken token)
+    {
+        const int limit = 8192;
+        if (table.Name.Schema == null || table.ApproximateTableRows is not (> 0 and <= limit) ||
+            terms.Count < 2 || terms.Any(t => t.Operator != "=" || !int.TryParse(t.SqlValue, out _) ||
+                !table.Columns.Any(c => c.Name == t.Column && !c.IsComputed &&
+                    c.SqlType is "bit" or "tinyint" or "smallint" or "int" or "bigint"))) return null;
+
+        await using var connection = await connections.OpenAsync(token);
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 5;
+        var predicates = new List<string>();
+        foreach (var term in terms)
+        {
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = $"@p{predicates.Count}";
+            parameter.Value = int.Parse(term.SqlValue!, System.Globalization.CultureInfo.InvariantCulture);
+            command.Parameters.Add(parameter);
+            predicates.Add($"{Quote(term.Column)} = {parameter.ParameterName}");
+        }
+        var columns = string.Join(", ", terms.Select(t => Quote(t.Column)).Distinct());
+        command.CommandText = $"""
+            SELECT CASE WHEN COUNT_BIG(*) <= {limit}
+                THEN COUNT_BIG(CASE WHEN {string.Join(" AND ", predicates)} THEN 1 END) END
+            FROM (SELECT TOP ({limit + 1}) {columns} FROM {Quote(table.Name.Schema)}.{Quote(table.Name.Name)}) AS sample;
+            """;
+        try
+        {
+            return await command.ExecuteScalarAsync(token) as long?;
+        }
+        catch (SqlException error) when (OptionalSampleFailed(error, token)) { return null; }
     }
 
     public async Task<CompressionSample?> MeasureAsync(ObjectMetadata table, IndexMetadata index, CancellationToken token)

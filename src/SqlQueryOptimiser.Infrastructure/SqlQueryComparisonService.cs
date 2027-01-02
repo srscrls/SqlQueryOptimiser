@@ -12,15 +12,16 @@ public sealed class SqlQueryComparisonService : IQueryComparisonService
         string original, string optimised, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        Validate(original);
+        var inputs = QueryInputs.Read(original, server.Parameters);
+        Validate(inputs.Sql);
         Validate(optimised);
         await using var connection = (SqlConnection)await SqlDatabaseBrowser.Factory(server, database, pooling: false)
             .OpenAsync(token).ConfigureAwait(false);
         using var setup = connection.CreateCommand();
         setup.CommandText = "SET STATISTICS IO ON; SET STATISTICS TIME ON;";
         await setup.ExecuteNonQueryAsync(token).ConfigureAwait(false);
-        var first = await Measure(connection, original, "Original", token).ConfigureAwait(false);
-        var second = await Measure(connection, optimised, "Optimised", token).ConfigureAwait(false);
+        var first = await Measure(connection, inputs.Sql, "Original", inputs.Parameters, token).ConfigureAwait(false);
+        var second = await Measure(connection, optimised, "Optimised", inputs.Parameters, token).ConfigureAwait(false);
         return new(first, second);
     }
 
@@ -42,7 +43,7 @@ public sealed class SqlQueryComparisonService : IQueryComparisonService
             throw new InvalidOperationException("Comparison cannot run NEXT VALUE FOR.");
     }
 
-    private static async Task<QueryMeasurement> Measure(SqlConnection connection, string sql, string label,
+    private static async Task<QueryMeasurement> Measure(SqlConnection connection, string sql, string label, QueryParameters parameters,
         CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -57,6 +58,11 @@ public sealed class SqlQueryComparisonService : IQueryComparisonService
         {
             using var command = connection.CreateCommand();
             command.CommandText = sql;
+            foreach (var (name, value) in parameters.Values)
+            {
+                if (value == DBNull.Value) command.Parameters.Add(name, SqlDbType.Int).Value = DBNull.Value;
+                else command.Parameters.AddWithValue(name, value);
+            }
             command.CommandTimeout = 120;
             long rows = 0;
             await using (var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, token)

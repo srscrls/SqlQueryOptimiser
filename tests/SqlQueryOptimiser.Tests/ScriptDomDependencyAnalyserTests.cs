@@ -165,7 +165,7 @@ public class ScriptDomDependencyAnalyserTests : IObjectCatalog
         Check(people, "Id", ColumnUse.Projection, ColumnUse.Join);
         Check(people, "Name", ColumnUse.Projection);
         Check(people, "City", ColumnUse.Filter);
-        Assert.Equal(["PK", "ByCity"], people.CandidateIndexes);
+        Assert.Equal(["PK", "ByCity", "Filtered"], people.CandidateIndexes);
         Check(result.Dependencies[1], "Amount", ColumnUse.Projection, ColumnUse.Filter);
         Check(result.Dependencies[1], "PersonId", ColumnUse.Join);
     }

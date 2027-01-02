@@ -3,9 +3,14 @@ using SqlQueryOptimiser.Core.Analysis;
 
 namespace SqlQueryOptimiser.Infrastructure;
 
-internal sealed class AccessConditions
+internal sealed class AccessConditions(QueryParameters parameters)
 {
     private readonly List<AccessCondition> items = [];
+    public bool AllowLiteralFilters { get; set; } = true;
+    public bool HasOuterJoin { get; set; }
+
+    public LiteralFilter[] Literals(ReferenceId id) => items.Where(c => c.Target == id && c.Join == null)
+        .Select(c => c.LiteralFilter).OfType<LiteralFilter>().Distinct().ToArray();
 
     public AccessCondition[] Assess(ExpandedQuery query, IIndexAnalyser analyser, bool complete) =>
         items.Select(condition => condition with
@@ -24,7 +29,7 @@ internal sealed class AccessConditions
             var sql = string.Concat(term.ScriptTokenStream.Skip(term.FirstTokenIndex)
                 .Take(term.LastTokenIndex - term.FirstTokenIndex + 1).Select(t => t.Text));
             var facts = new List<(ReferenceId Id, ColumnPredicate Fact)>();
-            new PredicateReader(resolve, (id, fact) => facts.Add((id, fact))).Read(term);
+            new PredicateReader(resolve, (id, fact) => facts.Add((id, fact)), parameters).Read(term);
             if (join == null && term is BooleanBinaryExpression { BinaryExpressionType: BooleanBinaryExpressionType.Or } orTerm
                 && TryUnion(orTerm, resolve, sql) is { } union)
             {
@@ -55,7 +60,13 @@ internal sealed class AccessConditions
                 if (join == QualifiedJoinType.FullOuter ||
                     join == QualifiedJoinType.LeftOuter && !right!.Contains(group.Key) ||
                     join == QualifiedJoinType.RightOuter && !left!.Contains(group.Key)) continue;
-                items.Add(new(sql, group.Key, group.Select(f => f.Fact).ToArray()));
+                var predicates = group.Select(f => f.Fact).ToArray();
+                items.Add(new(sql, group.Key, predicates)
+                {
+                    LiteralFilter = AllowLiteralFilters && facts.Count == 1 &&
+                        !(HasOuterJoin && join == null && term is BooleanIsNullExpression { IsNot: false })
+                        ? FilteredIndexBinding.Read(term, predicates[0].Column) : null
+                });
             }
         }
 
@@ -79,7 +90,7 @@ internal sealed class AccessConditions
         };
     }
 
-    private static AccessCondition? TryUnion(BooleanBinaryExpression expression,
+    private AccessCondition? TryUnion(BooleanBinaryExpression expression,
         Func<ColumnReferenceExpression, BoundColumn?> resolve, string sql)
     {
         ReferenceId? target = null;
@@ -89,7 +100,7 @@ internal sealed class AccessConditions
         {
             if (branch is BooleanBinaryExpression) return null;
             var facts = new List<(ReferenceId Id, ColumnPredicate Predicate)>();
-            new PredicateReader(resolve, (id, predicate) => facts.Add((id, predicate))).Read(branch);
+            new PredicateReader(resolve, (id, predicate) => facts.Add((id, predicate)), parameters).Read(branch);
             if (facts.Count == 0) return null;
             target ??= facts[0].Id;
             var column = facts[0].Predicate.Column;

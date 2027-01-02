@@ -48,7 +48,7 @@ public sealed class RecommendationRow(IndexRecommendation candidate, string scri
             PropertyChanged?.Invoke(this, new(nameof(Included)));
             changed();
         }
-    } = !candidate.Purpose.EndsWith("narrow", StringComparison.Ordinal);
+    } = candidate.Index.FilterPredicate == null && !candidate.Purpose.EndsWith("narrow", StringComparison.Ordinal);
     public string Calculation
     {
         get
@@ -56,6 +56,7 @@ public sealed class RecommendationRow(IndexRecommendation candidate, string scri
             var s = candidate.Size;
             return $"""
                 {candidate.Index.Name}
+                {(candidate.Index.FilterPredicate == null ? "All rows" : "WHERE " + candidate.Index.FilterPredicate + (candidate.Index.FilterRowsUnknown ? " · unknown selectivity, sized at full table" : ""))}
                 Compression   {candidate.Index.Compression.ToString().ToUpperInvariant()}   {(s.Sample != null ? $"Measured on {s.Sample.Rows:N0} temporary rows" : candidate.Index.Compression != IndexCompression.None ? "Sample unavailable. Using uncompressed estimates." : "")}
                 Implicit locator   {(s.ImplicitColumns.Count == 0 ? "Already in index" : string.Join(", ", s.ImplicitColumns))}
                 Leaf   8,096 × {s.LeafUtilisation:P2} / ({s.EffectiveLeafBytes:N2} bytes + 2 slot) → {s.RowsPerPage:N0} rows/page

@@ -32,7 +32,8 @@ public sealed class ScriptDomDependencyAnalyser(StringComparer? identifierCompar
     private sealed class Analysis(ExpandedQuery query, StringComparer comparer, IIndexAnalyser indexAnalyser)
     {
         private readonly Dictionary<ReferenceId, Dictionary<string, HashSet<ColumnUse>>> uses = [];
-        public AccessConditions Conditions { get; } = new();
+        public QueryParameters Parameters => query.Parameters;
+        public AccessConditions Conditions { get; } = new(query.Parameters);
         private readonly Dictionary<ReferenceId, List<ColumnPredicate>> predicates = [];
         public void Record(ReferenceId id, ColumnPredicate predicate)
         {
@@ -47,11 +48,18 @@ public sealed class ScriptDomDependencyAnalyser(StringComparer? identifierCompar
         {
             foreach (var table in query.UnderlyingTables) uses[table.Id] = new(comparer);
             ReadModule(query.BindingSql ?? query.Original.Sql, null, null);
+            var resolved = new Dictionary<ReferenceId, ObjectMetadata>(query.ResolvedObjects);
             var dependencies = new List<ObjectDependency>();
             var complete = diagnostics.Count == 0 && !query.Diagnostics.Any(d => d.Severity != DiagnosticSeverity.Information);
             foreach (var table in query.UnderlyingTables)
             {
-                var metadata = query.ResolvedObjects[table.Id];
+                var original = query.ResolvedObjects[table.Id];
+                var factsForFilter = complete ? Conditions.Literals(table.Id) : [];
+                var metadata = original with
+                {
+                    Indexes = original.Indexes.Select(i => FilteredIndexBinding.Bind(i, original, factsForFilter, comparer)).ToArray()
+                };
+                resolved[table.Id] = metadata;
                 var columns = metadata.Columns.Where(c => uses[table.Id].ContainsKey(c.Name))
                     .Select(c => new RequiredColumn(c.Name, uses[table.Id][c.Name])).ToArray();
                 var indexes = complete ? CoveringIndexes.Find(metadata, columns, comparer) : [];
@@ -62,16 +70,31 @@ public sealed class ScriptDomDependencyAnalyser(StringComparer? identifierCompar
                         i => indexAnalyser.Assess(i, columns, facts, complete))
                 });
             }
-            return new(query, dependencies, diagnostics)
+            var boundQuery = query with { ResolvedObjects = resolved };
+            return new(boundQuery, dependencies, diagnostics)
             {
-                Conditions = Conditions.Assess(query, indexAnalyser, complete)
+                Conditions = Conditions.Assess(boundQuery, indexAnalyser, complete)
             };
+        }
+
+        // A predicate in a correlated or reused query block need not constrain its outer table.
+        private sealed class FilterScope : TSqlFragmentVisitor
+        {
+            public int Blocks { get; private set; }
+            public bool Outer { get; private set; }
+            public override void Visit(QuerySpecification node) => Blocks++;
+            public override void Visit(QualifiedJoin node) => Outer |= node.QualifiedJoinType != QualifiedJoinType.Inner;
         }
 
         private List<Output> ReadModule(string sql, ReferenceId? parent, ObjectMetadata? metadata)
         {
             using var input = new StringReader(sql);
             var script = (TSqlScript)new TSql170Parser(true).Parse(input, out var errors);
+            var scope = new FilterScope();
+            script.Accept(scope);
+            Conditions.AllowLiteralFilters = parent == null && scope.Blocks == 1 &&
+                query.References.All(r => query.ResolvedObjects.GetValueOrDefault(r.Id)?.Kind == ObjectKind.Table);
+            Conditions.HasOuterJoin = scope.Outer;
             var sites = ReferenceVisitor.Collect(script, comparer);
             var refs = children[parent].ToArray();
             if (errors.Count > 0 || !sites.Select(s => s.Name).SequenceEqual(refs.Select(r => r.Name)))
@@ -242,7 +265,7 @@ public sealed class ScriptDomDependencyAnalyser(StringComparer? identifierCompar
         }
 
         private void AnalysePredicate(BooleanExpression? condition, Scope scope) =>
-            new PredicateReader(c => Resolve(c, scope)?.Origin, analysis.Record).Read(condition);
+            new PredicateReader(c => Resolve(c, scope)?.Origin, analysis.Record, analysis.Parameters).Read(condition);
 
         private void AddSource(Scope scope, TableReference table)
         {

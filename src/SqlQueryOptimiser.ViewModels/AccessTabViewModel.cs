@@ -103,7 +103,7 @@ public sealed class AccessTabViewModel : INotifyPropertyChanged
                         row.Rank is 1 or 3, output)
                 };
             }).ToArray();
-            var estimate = indexes.Where(i => i.ExpectedRows != null)
+            var estimate = costs?.OutputRows ?? indexes.Where(i => i.ExpectedRows != null)
                 .OrderByDescending(i => i.Assessment?.UniquePoint).FirstOrDefault()?.ExpectedRows;
             if (costs != null && item.Alternatives.Count > 0)
             {

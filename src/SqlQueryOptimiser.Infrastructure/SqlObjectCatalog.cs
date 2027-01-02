@@ -94,6 +94,7 @@ public sealed class SqlObjectCatalog(IDbConnectionFactory connections) : IObject
         while (await reader.ReadAsync(token))
             columns.Add(new(reader.GetString(0), reader.GetString(1), reader.GetBoolean(2))
             {
+                IsComputed = reader.FieldCount > 4 && reader.GetBoolean(4),
                 MaxBytes = reader.FieldCount > 3 ? reader.GetInt32(3) : null
             });
 
@@ -189,7 +190,7 @@ public sealed class SqlObjectCatalog(IDbConnectionFactory connections) : IObject
         FROM sys.indexes i
         CROSS APPLY sys.dm_db_stats_histogram(@id, i.index_id) h
         WHERE i.object_id = @id AND i.type IN (1, 2) AND i.is_disabled = 0
-          AND i.is_hypothetical = 0 AND i.has_filter = 0
+          AND i.is_hypothetical = 0 AND (i.has_filter = 0 OR i.filter_definition IS NOT NULL)
         ORDER BY i.index_id, h.step_number;
         """;
 
@@ -214,7 +215,7 @@ public sealed class SqlObjectCatalog(IDbConnectionFactory connections) : IObject
                     ELSE CONVERT(varchar(10), c.max_length / CASE WHEN t.name IN ('nvarchar','nchar') THEN 2 ELSE 1 END) END, ')')
             WHEN t.name IN ('decimal','numeric') THEN CONCAT(t.name, '(', c.precision, ',', c.scale, ')')
             WHEN t.name IN ('datetime2','datetimeoffset','time') THEN CONCAT(t.name, '(', c.scale, ')')
-            ELSE t.name END, c.is_nullable, CONVERT(int, c.max_length)
+            ELSE t.name END, c.is_nullable, CONVERT(int, c.max_length), c.is_computed
         FROM sys.columns c JOIN sys.types t ON c.user_type_id = t.user_type_id
         WHERE c.object_id = @id ORDER BY c.column_id;
 

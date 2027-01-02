@@ -214,10 +214,24 @@ public sealed class MainViewModel : INotifyPropertyChanged
         Status = names.Count == 0 ? "No accessible databases." : $"Connected · {names.Count} databases available";
     }
 
+    public string ParameterText
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            Changed();
+            Reset("Parameter values changed. Analyse again.");
+        }
+    } = "";
+
+    private ServerConnection QueryConnection => Connection with { Parameters = QueryParameters.Parse(ParameterText) };
+
     private async Task AnalyseAsync(CancellationToken token)
     {
         Reset("Analysing SQL and reading metadata…");
-        var report = await service.AnalyseAsync(Connection, Database!, Query, token);
+        var report = await service.AnalyseAsync(QueryConnection, Database!, Query, token);
         token.ThrowIfCancellationRequested();
         Diagnostics = string.Join(Environment.NewLine, report.Diagnostics.Select(d => $"{d.Severity}: {d.Message}"));
         Filters.Load(report, joins: false);
@@ -243,7 +257,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         Diagnostics = "";
         Status = "Running original and optimised SQL…";
         var snapshot = estimates!;
-        var result = await comparisonService!.CompareAsync(Connection, Database!, Query, OptimisedSql.Sql, token);
+        var result = await comparisonService!.CompareAsync(QueryConnection, Database!, Query, OptimisedSql.Sql, token);
         token.ThrowIfCancellationRequested();
         if (snapshot != estimates) return;
         Comparison = new(result, snapshot);

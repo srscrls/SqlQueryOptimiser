@@ -76,11 +76,32 @@ ExpandedSql is a diagnostic preview only. Never execute it or assume equivalence
 
 ScriptDomDependencyAnalyser.Analyse consumes an ExpandedQuery without database access. Match each dependency to its table occurrence by ReferenceId. Each required column can have several roles, including projection, filter, join, grouping, ordering and function argument. The analyser uses original T-SQL and module definitions so it can trace renamed outputs through views, CTEs and derived tables. Procedural functions are analysed by statement, without modelling variable values or branch execution.
 
-CandidateIndexes lists enabled, unfiltered rowstore indexes that cover all identified columns. Clustered indexes contain the full row. Nonclustered coverage includes key columns, included columns and implicit clustered keys. The catalog omits filtered indexes when their predicates are hidden. A candidate does not imply a seek or a cheaper plan. Binding warnings or incomplete expansion suppress suggestions for the query. Review diagnostics before relying on results.
+CandidateIndexes lists eligible rowstore indexes that cover all identified columns. Clustered indexes contain the full row. Nonclustered coverage includes key columns, included columns and implicit clustered keys. The catalog omits filtered indexes when their predicates are hidden. A candidate does not imply a seek or a cheaper plan. Binding warnings or incomplete expansion suppress suggestions for the query. Review diagnostics before relying on results.
+
+## Parameters and filtered indexes
+
+Expand **Parameters** on the right side of the SQL editor. Enter one assignment per line, then analyse the query again.
+
+```text
+@company = 79
+@headCompanyRef = NULL
+@amount = 12.50
+@name = N'O''Neil'
+```
+
+Use simple @names, integer or decimal numbers and single-quoted strings. For dates use quoted ISO text. Bare NULL binds as an SQL int with a null value. Quoted 'NULL' is text. The Parameters panel accepts assignments only. Unassigned parameters can use average statistics during analysis. Supply all required values before running **Comparison**.
+
+The SQL editor also accepts leading DECLARE statements for int variables before one SELECT. Each variable can have an integer or NULL default. The application extracts the defaults, applies any overrides from Parameters and binds them on both commands. It never executes the declarations. This can produce a different plan from running the same script with local variables in SSMS. Parameter names are preserved in the SQL preview.
+
+**Filters** and **Joins** show the index predicate and its match status. Select **Show all indexes** to inspect excluded indexes. A filtered index is eligible only when the original query proves its filter for that table occurrence. For example, `WHERE Active = 1 AND Code = @code` can use an index on Code filtered by `Active = 1`. Replacing that literal with `@active` prevents a match even if the supplied value is 1.
+
+The analyser checks direct AND terms, exact literal comparisons, explicit null tests, literal IN lists and selected integer range implications. It handles preserved sides of outer joins conservatively. Unsupported expressions, mixed parameter/literal IN lists and nested query blocks cannot supply a proof. Eligible indexes still compete on cost. Check the SQL Server execution plan before relying on a hint.
+
+**Index recommendations** combines eligible AND predicates for the same table occurrence in one WHERE clause. Tick **Simulate** to try a filtered alternative. With sampling enabled, the app counts matches for combined integer and bit equalities on tables of up to 8,192 rows. Otherwise the size uses estimated subset rows, falling back to full-table sizing when selectivity is unknown. Filtered proposals use uncompressed sizing when a native compression sample is unavailable.
 
 ## Seek potential and SARGability
 
-For a selected column with **Yes** seek potential, the index grid estimates matching rows per seek before residual filters. Equality on every unique key column gives at most one match. Leading-key literals use histogram boundary counts or within-step average frequency. Numeric and ISO date ranges sum complete steps and interpolate partial ones. Text supports exact boundaries only because SQL collation determines ordering. Equality parameters use average frequency. A single unknown range cutoff assumes a midpoint adjusted for average frequency. Two unknown endpoints use the average interval width assuming uniformly drawn, ordered key ranks. Rows read uses the same estimate or the approximate full index count (marked fallback) when no estimate is available. A dash indicates an unavailable or inapplicable value.
+For a selected column with **Yes** seek potential, the index grid estimates matching rows per seek before residual filters. Equality on every unique key column gives at most one match. Leading-key literals use histogram boundary counts or within-step average frequency. Numeric and ISO date ranges sum complete steps and interpolate partial ones. Text supports exact boundaries only because SQL collation determines ordering. Supplied equality parameters use histogram estimates where available. Unassigned equality parameters use average frequency. A single unknown range cutoff assumes a midpoint adjusted for average frequency. Two unknown endpoints use the average interval width assuming uniformly drawn, ordered key ranks. Rows read uses the same estimate or the approximate full index count (marked fallback) when no estimate is available. A dash indicates an unavailable or inapplicable value.
 
 The index grid estimates whether a predicate can supply search bounds on a rowstore index. Analysis uses the parsed predicates and resolved table occurrences. It does not request a plan, run editor SQL or test whether the optimiser would prefer a scan.
 

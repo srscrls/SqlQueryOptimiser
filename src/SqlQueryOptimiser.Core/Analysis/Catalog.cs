@@ -10,6 +10,7 @@ public enum ObjectKind
 
 public sealed record ColumnMetadata(string Name, string SqlType, bool IsNullable)
 {
+    public bool IsComputed { get; init; }
     public bool VariableLength => MaxBytes == -1 || SqlType.Split('(')[0] is "varchar" or "nvarchar" or "varbinary" or "sql_variant";
     public double? AverageBytes { get; init; }
     public int? MaxBytes { get; init; }
@@ -26,6 +27,11 @@ public enum IndexCompression { None, Row, Page, Mixed }
 
 /// <summary>Mean occupied bytes per sample record, excluding its slot.</summary>
 public sealed record CompressionSample(long Rows, double LeafBytes, double? BranchBytes);
+
+public interface IFilteredIndexSampler
+{
+    Task<long?> CountAsync(ObjectMetadata table, IReadOnlyList<LiteralFilter> terms, CancellationToken token);
+}
 
 public interface IIndexCompressionSampler
 {
@@ -46,6 +52,9 @@ public sealed record IndexMetadata(
     int? Depth = null,
     double? AverageRowsPerLeadingValue = null)
 {
+    public IReadOnlyList<LiteralFilter> MatchedFilter { get; init; } = [];
+    public bool FilterRowsUnknown { get; init; }
+    public bool Eligible => !IsDisabled && (FilterPredicate == null || MatchedFilter.Count > 0);
     public IndexCompression Compression { get; init; }
     public CompressionSample? CompressionSample { get; init; }
     public double? LeafUtilisation { get; init; }

@@ -106,7 +106,7 @@ public class CompressionTests
             var service = new DependencyService(browser, new ScriptDomQueryParser(), new ScriptDomDependencyAnalyser());
             var report = await service.AnalyseAsync(server with { RecommendationCompression = mode }, "tempdb",
                 $"SELECT Amount FROM dbo.[{table}] WHERE Code=3", default);
-            var candidate = Assert.Single(report.Recommendations!, r => r.Index.IncludedColumns.Contains("Amount"));
+            var candidate = Assert.Single(report.Recommendations!, r => r.Index.FilterPredicate == null && r.Index.IncludedColumns.Contains("Amount"));
             Assert.Equal(mode, candidate.Index.Compression);
             Assert.NotNull(candidate.Size.Sample);
             Assert.Equal(candidate.Size.Leaves, candidate.Index.LeafPages);

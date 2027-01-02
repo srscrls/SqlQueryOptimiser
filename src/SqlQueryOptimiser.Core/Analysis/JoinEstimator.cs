@@ -4,6 +4,7 @@ public static class JoinEstimator
 {
     public static double? SeekPages(IndexMetadata index, double? total, double? rows, bool lookup, IndexMetadata? clustered)
     {
+        if (index.FilterPredicate != null) total = index.ApproximateRows;
         if (index.Depth is not > 0 || index.LeafPages is not > 0 || total is not > 0 || rows == null ||
             (lookup && clustered != null && clustered.Depth is not > 0)) return null;
         var leaves = Math.Max(1, Math.Ceiling(rows.Value * index.LeafPages.Value / total.Value));
@@ -13,7 +14,7 @@ public static class JoinEstimator
     /// <summary>Rows visited by one probe, before residual filtering. A scan visits the entire index.</summary>
     public static double? RowsRead(IndexMetadata index, AccessCondition join)
     {
-        if (index.IsDisabled || index.FilterPredicate != null || join.Join == null ||
+        if (!index.Eligible || join.Join == null ||
             !join.Seeks.TryGetValue(index.Name, out var seek) || seek.Potential == SeekPotential.Unknown)
             return null;
         if (seek.Potential == SeekPotential.No || index.ApproximateRows == 0) return index.ApproximateRows;

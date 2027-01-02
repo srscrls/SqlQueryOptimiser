@@ -4,7 +4,12 @@ namespace SqlQueryOptimiser.Core.Analysis;
 
 public sealed record HistogramStep(object? High, double Equal, double Range, double Distinct, double Average);
 public enum BoundKind { Equal, Less, LessEqual, Greater, GreaterEqual }
-public sealed record SeekBound(BoundKind Kind, string? Literal);
+public sealed record SeekBound(BoundKind Kind, string? Literal)
+{
+    public string? ParameterName { get; init; }
+    public string? ParameterValue { get; init; }
+    public string? EstimateValue => Literal ?? ParameterValue;
+}
 
 internal static class HistogramEstimator
 {
@@ -13,7 +18,7 @@ internal static class HistogramEstimator
     internal static IReadOnlyList<HistogramStep> MatchingSteps(IndexMetadata index, ColumnPredicate[] predicates)
     {
         var steps = index.Histogram.Where(h => h.High != null).ToArray();
-        return predicates.SelectMany(p => p.Values ?? [p.Bound?.Literal])
+        return predicates.SelectMany(p => p.Values ?? [p.Bound?.EstimateValue])
             .OfType<string>().Select(value => Locate(steps, value)?.Step).OfType<HistogramStep>().Distinct().ToArray();
     }
 
@@ -48,7 +53,7 @@ internal static class HistogramEstimator
 
         if (point)
         {
-            var value = predicates.FirstOrDefault(p => p.Bound is { Kind: BoundKind.Equal, Literal: not null })?.Bound?.Literal;
+            var value = predicates.FirstOrDefault(p => p.Bound is { Kind: BoundKind.Equal, EstimateValue: not null })?.Bound?.EstimateValue;
             if (value != null && Locate(steps, value) is { } hit)
                 return Result(hit.Equal, hit.Step == null ? "Outside the histogram bounds."
                     : hit.Boundary ? $"Histogram boundary {value} uses EQ_ROWS = {hit.Equal:N3}."
@@ -64,12 +69,12 @@ internal static class HistogramEstimator
         foreach (var predicate in ranges)
         {
             if (predicate.Bound is not { } bound) return null;
-            if (bound.Literal == null)
+            if (bound.EstimateValue == null)
             {
                 parameters.Add(bound.Kind);
                 continue;
             }
-            if (Locate(steps, bound.Literal) is not { } position) return null;
+            if (Locate(steps, bound.EstimateValue) is not { } position) return null;
             var through = position.Below + position.Equal;
             switch (bound.Kind)
             {

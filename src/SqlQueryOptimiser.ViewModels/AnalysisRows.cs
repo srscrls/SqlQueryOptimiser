@@ -24,6 +24,8 @@ public sealed record IndexRow(string Name, string Type, string Keys, string Incl
     public string DisplayIndex => IsGroup ? $"{Branches.Count} indexes" : IsBranch ? $"    ↳  {Name}" : Name;
     public string DisplayState => Status is "Disabled" or "Filtered" ? Status : State;
     public StatisticsContext? Statistics { get; init; }
+    public string? FilterPredicate { get; init; }
+    public string? FilterDisplay => FilterPredicate == null ? null : $"{Status} · {FilterPredicate}";
     public double? EstimatedPages { get; init; }
     public double? ProbeRows { get; init; }
     public Func<TippingPointViewModel>? OpenEstimate { get; init; }
@@ -110,8 +112,8 @@ internal static class AnalysisRows
     internal static IndexRow Describe(ObjectMetadata table, IndexMetadata index, ObjectDependency dependency, bool uncertain)
     {
         var supported = index.TypeDescription is "CLUSTERED" or "NONCLUSTERED";
-        var state = index.IsDisabled ? "Disabled" : index.FilterPredicate != null ? "Filtered" : "Enabled";
-        var covering = uncertain || dependency.Columns.Count == 0 || !supported || state != "Enabled"
+        var state = index.IsDisabled ? "Disabled" : index.FilterPredicate != null ? (index.Eligible ? "Literal match" : "Filtered out") : "Enabled";
+        var covering = uncertain || dependency.Columns.Count == 0 || !supported || !index.Eligible
             ? "Not assessed" : dependency.CandidateIndexes.Contains(index.Name) ? "Yes" : "No";
         var missing = supported && !uncertain
             ? CoveringIndexes.Missing(table, index, dependency.Columns, StringComparer.OrdinalIgnoreCase) : [];
@@ -132,6 +134,7 @@ internal static class AnalysisRows
             assessment?.Potential.ToString() ?? "Unknown", assessment?.Reason ?? "No predicate analysis available.",
             index.ApproximateRows, index.UsedBytes, index.IsUnique, index.LeafPages, index.IntermediateLevels, index.Depth)
         {
+            FilterPredicate = index.FilterPredicate,
             Statistics = new(table, index, assessment, Lookup: covering == "No"),
             Assessment = assessment,
             OpenEstimate = covering == "No" && clustered != null && index.TypeDescription == "NONCLUSTERED"

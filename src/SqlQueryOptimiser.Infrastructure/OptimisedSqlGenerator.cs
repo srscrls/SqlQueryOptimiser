@@ -50,7 +50,7 @@ public sealed class OptimisedSqlGenerator : IOptimisedSqlGenerator
                 var names = intersection.Branches.Select(b => b.Index).ToArray();
                 var indexes = query.ResolvedObjects[step.Reference].Indexes;
                 if (names.Length != 2 || names[0] == names[1] || names.Any(name => !indexes.Any(i =>
-                    i.Name == name && !i.IsDisabled && i.FilterPredicate == null && i.TypeDescription == "NONCLUSTERED")))
+                    i.Name == name && i.Eligible && i.TypeDescription == "NONCLUSTERED")))
                     return Skip($"The index pair is unavailable on {step.Table}.");
                 // A single INDEX list requests index ANDing. Let SQL Server choose the access for each input.
                 ApplyHints(tables[step.Reference], names, null);
@@ -65,8 +65,7 @@ public sealed class OptimisedSqlGenerator : IOptimisedSqlGenerator
                 inputs[Array.IndexOf(order, step.Reference)] = replacement;
                 continue;
             }
-            if (!query.ResolvedObjects[step.Reference].Indexes.Any(i => i.Name == step.Index && !i.IsDisabled &&
-                    i.FilterPredicate == null && i.TypeDescription is "CLUSTERED" or "NONCLUSTERED"))
+            if (!query.ResolvedObjects[step.Reference].Indexes.Any(i => i.Name == step.Index && i.Eligible && i.TypeDescription is "CLUSTERED" or "NONCLUSTERED"))
                 return Skip($"Index {step.Index} is unavailable on {step.Table}.");
             ApplyAccess(tables[step.Reference], step.Index, step.Access.StartsWith("Seek", StringComparison.Ordinal));
         }

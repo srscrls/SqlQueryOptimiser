@@ -31,7 +31,10 @@ public sealed class IndexUnionEstimator(FilterCostEstimator estimator)
         var outputColumns = table.Columns.Select(c => c.Name)
             .Where(c => keys.Contains(c) || required.Any(r => r.Name == c)).ToArray();
         var covering = CoveringIndexes.Find(table, required, StringComparer.Ordinal).ToHashSet();
-        var candidates = branches.Select(b => b.Paths.Where(p => p.Seek && p.IndexPages != null)
+        // The generated union moves its branch conditions inside a derived table.
+        // A filter proved only by the outer WHERE cannot justify a hint inside a branch.
+        var unfiltered = table.Indexes.Where(i => i.FilterPredicate == null).Select(i => i.Name).ToHashSet();
+        var candidates = branches.Select(b => b.Paths.Where(p => p.Seek && p.IndexPages != null && unfiltered.Contains(p.Index))
             .OrderBy(p => p.IndexPages).ThenBy(p => p.Index).ToArray()).ToArray();
 
         if (candidates.All(c => c.Length > 0))

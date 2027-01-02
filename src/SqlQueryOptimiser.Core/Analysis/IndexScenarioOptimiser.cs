@@ -16,24 +16,28 @@ public sealed class IndexScenarioOptimiser(IIndexAnalyser analyser) : IIndexScen
 {
     public IndexScenario Evaluate(DependencyAnalysis analysis, IReadOnlyList<IndexRecommendation> selected)
     {
-        var additions = selected.ToLookup(r => r.Table, r => r.Index);
+        var literals = analysis.Conditions.Where(c => c.LiteralFilter != null).ToLookup(c => c.Target, c => c.LiteralFilter);
+        var additions = analysis.Query.UnderlyingTables.ToDictionary(r => r.Id, r => selected
+            .Where(s => s.Table == analysis.Query.ResolvedObjects[r.Id].Name && s.Index.Eligible &&
+                s.Index.MatchedFilter.All(f => literals[r.Id].Contains(f)))
+            .Select(s => s.Index).ToArray());
         var tables = analysis.Query.ResolvedObjects.ToDictionary(k => k.Key, pair =>
         {
             var table = pair.Value;
-            return !additions.Contains(table.Name) ? table :
-                table with { Indexes = table.Indexes.Concat(additions[table.Name]).ToArray() };
+            return !additions.ContainsKey(pair.Key) ? table :
+                table with { Indexes = table.Indexes.Concat(additions[pair.Key]).ToArray() };
         });
         var dependencies = analysis.Dependencies.Select(d =>
         {
             var table = tables[d.Reference];
-            var extra = additions[table.Name].Where(i =>
+            var extra = additions[d.Reference].Where(i =>
                 CoveringIndexes.Missing(table, i, d.Columns, StringComparer.Ordinal).Length == 0);
             return d with { CandidateIndexes = d.CandidateIndexes.Concat(extra.Select(i => i.Name)).ToArray() };
         }).ToArray();
         var conditions = analysis.Conditions.Select(c =>
         {
             var seeks = new Dictionary<string, SeekAssessment>(c.Seeks);
-            foreach (var index in additions[tables[c.Target].Name])
+            foreach (var index in additions[c.Target])
                 seeks[index.Name] = analyser.Assess(index, [], c.Predicates, true);
             return c with { Seeks = seeks };
         }).ToArray();

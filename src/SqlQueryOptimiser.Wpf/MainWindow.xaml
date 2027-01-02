@@ -246,6 +246,7 @@
                         <DataGridTextColumn Header="State" Binding="{Binding DisplayState}" Width="Auto"/>
                         <DataGridTextColumn Header="Seek potential" Binding="{Binding Seek}" Width="Auto"/>
                         <DataGridTextColumn Header="Est. rows" Binding="{Binding ExpectedRows, StringFormat=N0, TargetNullValue=—}" Width="Auto"/>
+                        <DataGridTextColumn Header="Index filter" Binding="{Binding FilterDisplay}" Width="Auto" MaxWidth="290"/>
                         <DataGridTextColumn Header="Seek pages ↑" Binding="{Binding EstimatedPages, StringFormat=N0, TargetNullValue=—}" Width="Auto"/>
                         <DataGridTextColumn Header="Leaf pages" Binding="{Binding LeafPages, StringFormat=N0, TargetNullValue=—}" Width="Auto"/>
                         <DataGridTextColumn Header="Covering" Binding="{Binding Covering}" Width="Auto"/>
@@ -328,6 +329,14 @@
                     </StackPanel>
                     <TextBlock Text="SQL editor" Style="{StaticResource Section}"/>
                 </DockPanel>
+                <Expander DockPanel.Dock="Right" Header="Parameters" ExpandDirection="Left" Background="#F1F5F8">
+                    <DockPanel Width="270" Margin="6,0">
+                        <TextBlock DockPanel.Dock="Top" Text="One per line, e.g. @company = NULL" ToolTip="Enter numbers, NULL (int) or single-quoted text. Values affect estimates and Comparison. They never prove an index filter."/>
+                        <TextBox Text="{Binding ParameterText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True"
+                                 IsReadOnly="{Binding IsBusy}" FontFamily="Consolas" VerticalContentAlignment="Top"
+                                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
+                    </DockPanel>
+                </Expander>
                 <TextBox Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True"
                          IsReadOnly="{Binding IsBusy}" AcceptsTab="True" VerticalContentAlignment="Top"
                          FontFamily="Consolas" FontSize="15" Padding="12,8" BorderThickness="0,1,0,0"
@@ -469,6 +478,7 @@
                                         </DataGridCheckBoxColumn.ElementStyle>
                                     </DataGridCheckBoxColumn>
                                     <DataGridTextColumn Header="Type" Binding="{Binding Type}" Width="Auto" MinWidth="114"/>
+                                    <DataGridTextColumn Header="Index filter" Binding="{Binding FilterPredicate}" Width="Auto" MaxWidth="290"/>
                                     <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="Auto" MinWidth="82"/>
                                 </DataGrid.Columns>
                             </DataGrid>
@@ -619,6 +629,7 @@
                                         </DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
                                     <DataGridTextColumn Header="State" Binding="{Binding DisplayState}" Width="Auto"/>
+                                    <DataGridTextColumn Header="Index filter" Binding="{Binding FilterDisplay}" Width="Auto" MaxWidth="290"/>
                                     <DataGridTextColumn Header="Seek pages / probe ↑" Binding="{Binding EstimatedPages, StringFormat=N2, TargetNullValue=—}" Width="Auto"/>
                                     <DataGridTextColumn Header="Rows read / probe" Binding="{Binding ProbeRows, StringFormat=N2, TargetNullValue=—}" Width="Auto"/>
                                     <DataGridTextColumn Header="Seek potential" Binding="{Binding Seek}" Width="Auto"/>
@@ -678,6 +689,7 @@
                                 </DataGridTemplateColumn>
                                 <DataGridTextColumn Header="Table" Binding="{Binding Table}" Width="Auto"/>
                                 <DataGridTextColumn Header="Purpose" Binding="{Binding Candidate.Purpose}" Width="Auto"/>
+                                <DataGridTextColumn Header="WHERE" Binding="{Binding Candidate.Index.FilterPredicate}" Width="Auto" MaxWidth="290"/>
                                 <DataGridTextColumn Header="Compression" Binding="{Binding Candidate.Index.Compression}" Width="Auto"/>
                                 <DataGridTextColumn Header="Keys" Binding="{Binding Keys}" Width="Auto"/>
                                 <DataGridCheckBoxColumn Header="Used" Binding="{Binding Used, Mode=OneWay}" ElementStyle="{StaticResource Flag}" Width="Auto"/>

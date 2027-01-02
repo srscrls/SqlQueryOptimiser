@@ -38,7 +38,7 @@ public class RecommendationTests : IObjectCatalog
     public async Task CoveringCandidateRemovesLookupsAndCanBeDeselected()
     {
         var analysis = await Analyse("SELECT Id, Amount FROM Orders WHERE Code=7");
-        var row = Assert.Single(vm.Rows);
+        var row = Assert.Single(vm.Rows, r => r.Candidate.Index.FilterPredicate == null);
         Assert.Equal("Amount", row.Includes);
         Assert.Equal("IX", row.Overlap);
         Assert.Equal(["Id"], row.Candidate.Size.ImplicitColumns);
@@ -65,7 +65,7 @@ public class RecommendationTests : IObjectCatalog
     {
         covered = true;
         await Analyse("SELECT Amount FROM Orders WHERE Code=7");
-        Assert.DoesNotContain(vm.Rows, r => r.Candidate.Purpose.Contains("covering"));
+        Assert.DoesNotContain(vm.Rows, r => r.Candidate.Index.FilterPredicate == null && r.Candidate.Purpose.Contains("covering"));
     }
 
     [Fact]

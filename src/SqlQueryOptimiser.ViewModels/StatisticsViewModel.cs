@@ -77,6 +77,7 @@ public sealed class StatisticsViewModel
         var (_, index, _, _, filters, join, _, output, step) = context;
         var calculation = step?.Calculation;
         var source = scan ? "Scan visits all index rows before residual predicates."
+            : calculation?.ParameterName is string parameter ? $"Source parameter {parameter} uses the target histogram frequency."
             : calculation?.Literal is string literal ? $"Source literal {literal} uses the target histogram frequency."
             : join != null ? JoinSource(index, seek)
             : seek?.UniquePoint == true ? "Equality on the complete unique key matches at most one row."
@@ -112,7 +113,7 @@ public sealed class StatisticsViewModel
         var calculation = step?.Calculation;
         var clustered = table.Indexes.FirstOrDefault(i => i.TypeDescription == "CLUSTERED" && !i.IsDisabled);
         var depth = clustered == null ? 1 : clustered.Depth;
-        var total = table.ApproximateTableRows ?? index.ApproximateRows;
+        var total = index.FilterPredicate != null ? index.ApproximateRows : table.ApproximateTableRows ?? index.ApproximateRows;
         var probes = cost?.Probes ?? seek?.ProbeCount ?? 1;
         var descents = scan ? 0 : (index.Depth - 1d) * probes;
         var lookupRows = cost != null ? cost.LookupRows : lookup ? rows : 0;
